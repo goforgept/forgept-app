@@ -15,9 +15,8 @@ export default function DrawingToolSummary({ proposalId, featureEnabled }) {
   const [stats, setStats] = useState(null)
   const [loading, setLoading] = useState(true)
 
-  if (!featureEnabled) return null
-
   useEffect(() => {
+    if (!featureEnabled) return
     const load = async () => {
       setLoading(true)
       try {
@@ -64,7 +63,9 @@ export default function DrawingToolSummary({ proposalId, featureEnabled }) {
     }
 
     load()
-  }, [proposalId])
+  }, [proposalId, featureEnabled])
+
+  if (!featureEnabled) return null
 
   const statusBadge = {
     approved: 'bg-green-900/40 text-green-400',

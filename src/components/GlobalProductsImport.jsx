@@ -1,4 +1,5 @@
 import { useState, useRef, useCallback } from 'react'
+import * as XLSX from 'xlsx'
 import { nativeDownload } from '../nativeDownload'
 import { supabase } from '../supabase'
 

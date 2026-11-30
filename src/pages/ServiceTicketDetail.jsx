@@ -562,7 +562,9 @@ export default function ServiceTicketDetail({ isAdmin, featureProposals = true, 
           const blob = await response.blob()
           const base64 = await new Promise((resolve, reject) => {
             const img2 = new Image()
+            const _stUrl = URL.createObjectURL(blob)
             img2.onload = () => {
+              URL.revokeObjectURL(_stUrl)
               const canvas = document.createElement('canvas')
               canvas.width = img2.naturalWidth
               canvas.height = img2.naturalHeight
@@ -570,9 +572,7 @@ export default function ServiceTicketDetail({ isAdmin, featureProposals = true, 
               ctx.drawImage(img2, 0, 0)
               resolve(canvas.toDataURL('image/jpeg', 0.85))
             }
-            img2.onerror = () => { URL.revokeObjectURL(img2.src); reject(new Error('Image decode failed')) }
-            const _stUrl = URL.createObjectURL(blob)
-            img2.onload = () => { URL.revokeObjectURL(_stUrl); ctx.drawImage(img2, 0, 0); resolve(canvas.toDataURL('image/jpeg', 0.85)) }
+            img2.onerror = () => { URL.revokeObjectURL(_stUrl); reject(new Error('Image decode failed')) }
             img2.src = _stUrl
           })
           if (y + photoHeight + 10 > pageHeight - 20) { doc.addPage(); y = 20; photoX = 14 }

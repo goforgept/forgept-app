@@ -43,7 +43,13 @@ function mpToResH(mp) {
   return Math.round(Math.sqrt(n * 1_000_000 * 16 / 9))
 }
 
-export default function PlacementPanel({ placement, onClose, onUpdate, onSaved, sheets, currentSheetId, proposalId, allSheetIds, laborEnabled = false, laborDefaults = [], sheetPlacements = [] }) {
+// Guard outside the hooks: a placement whose catalog product was deleted has no product.
+export default function PlacementPanel(props) {
+  if (!props.placement?.global_products) return null
+  return <PlacementPanelBody {...props} />
+}
+
+function PlacementPanelBody({ placement, onClose, onUpdate, onSaved, sheets, currentSheetId, proposalId, allSheetIds, laborEnabled = false, laborDefaults = [], sheetPlacements = [] }) {
   const [attachedRun,      setAttachedRun]      = useState(null)
 
   useEffect(() => {
@@ -60,9 +66,7 @@ export default function PlacementPanel({ placement, onClose, onUpdate, onSaved, 
     fetchRun()
   }, [placement.id])
 
-  if (!placement) return null
   const product = placement.global_products
-  if (!product) return null
 
   const isPowerSource = POE_SOURCE_CATEGORIES.includes(product.category) ||
     product.category?.toLowerCase().includes('switch') ||
@@ -707,209 +711,6 @@ export default function PlacementPanel({ placement, onClose, onUpdate, onSaved, 
                 </div>
               </div>
             )}
-
-            {/* DORI Calculator lives in the DORI tab — see below */}
-            {false && (() => {
-              // Compute effective HFoV and resolution
-              let effHfov = null
-              let effResH = mpToResH(doriMp)
-              if (doriMode === 'hfov') {
-                effHfov = parseFloat(doriHfov) || null
-              } else {
-                const focal = parseFloat(doriFocal)
-                const sw    = SENSOR_WIDTHS[doriSensor]
-                if (focal > 0 && sw) effHfov = 2 * Math.atan(sw / (2 * focal)) * (180 / Math.PI)
-              }
-              const doriResult = (effHfov > 0 && effResH > 0)
-                ? DORI_THRESHOLDS.map(t => {
-                    const rad    = effHfov * Math.PI / 180
-                    const meters = effResH / (t.ppm * 2 * Math.tan(rad / 2))
-                    return { ...t, meters, feet: meters * 3.28084 }
-                  })
-                : null
-
-              return (
-                <div className="border-t border-[#2a3d55] pt-3">
-                  <button
-                    onClick={() => setShowDori(s => !s)}
-                    className="flex items-center justify-between w-full text-left mb-2"
-                  >
-                    <p className="text-[#C8622A] text-xs font-semibold uppercase tracking-wide">DORI Calculator</p>
-                    <svg className={`w-3 h-3 text-[#8A9AB0] transition-transform ${showDori ? 'rotate-180' : ''}`}
-                      fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7"/>
-                    </svg>
-                  </button>
-
-                  {showDori && (
-                    <div className="space-y-3">
-                      {/* Mode toggle */}
-                      <div className="flex rounded-lg bg-[#0F1C2E] border border-[#2a3d55] p-0.5">
-                        <button
-                          onClick={() => setDoriMode('hfov')}
-                          className={`flex-1 text-xs py-1.5 rounded-md transition-colors font-medium ${
-                            doriMode === 'hfov' ? 'bg-[#C8622A] text-white' : 'text-[#8A9AB0] hover:text-white'
-                          }`}
-                        >
-                          HFoV + Resolution
-                        </button>
-                        <button
-                          onClick={() => setDoriMode('focal')}
-                          className={`flex-1 text-xs py-1.5 rounded-md transition-colors font-medium ${
-                            doriMode === 'focal' ? 'bg-[#C8622A] text-white' : 'text-[#8A9AB0] hover:text-white'
-                          }`}
-                        >
-                          Focal + Sensor
-                        </button>
-                      </div>
-
-                      {/* Inputs */}
-                      {doriMode === 'hfov' ? (
-                        <div className="space-y-2">
-                          <div>
-                            <label className={labelClass}>Horizontal FoV (°)</label>
-                            <input type="number" min="1" max="360"
-                              value={doriHfov}
-                              onChange={e => setDoriHfov(e.target.value)}
-                              placeholder="e.g. 90"
-                              className={`${inputClass} w-28`} />
-                          </div>
-                          <div>
-                            <label className={labelClass}>Megapixels (MP)</label>
-                            <input type="number" min="0.1" step="0.1"
-                              value={doriMp}
-                              onChange={e => setDoriMp(e.target.value)}
-                              placeholder="e.g. 4"
-                              className={`${inputClass} w-32`} />
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          <div>
-                            <label className={labelClass}>Focal Length (mm)</label>
-                            <input type="number" min="0.1" step="0.1"
-                              value={doriFocal}
-                              onChange={e => setDoriFocal(e.target.value)}
-                              placeholder="e.g. 2.8"
-                              className={`${inputClass} w-28`} />
-                          </div>
-                          <div>
-                            <label className={labelClass}>Sensor Size</label>
-                            <select value={doriSensor} onChange={e => setDoriSensor(e.target.value)} className={inputClass}>
-                              {Object.keys(SENSOR_WIDTHS).map(s => (
-                                <option key={s} value={s}>{s} ({SENSOR_WIDTHS[s].toFixed(2)}mm)</option>
-                              ))}
-                            </select>
-                          </div>
-                          {effHfov && (
-                            <p className="text-[#8A9AB0] text-xs">
-                              Calculated HFoV: <span className="text-white font-mono">{effHfov.toFixed(1)}°</span>
-                            </p>
-                          )}
-                          <div>
-                            <label className={labelClass}>Megapixels (MP)</label>
-                            <input type="number" min="0.1" step="0.1"
-                              value={doriMp}
-                              onChange={e => setDoriMp(e.target.value)}
-                              placeholder="e.g. 4"
-                              className={`${inputClass} w-32`} />
-                          </div>
-                        </div>
-                      )}
-
-                      {/* Results */}
-                      {doriResult ? (() => {
-                        const W = 252, H = 112
-                        const cx = 18, cy = H / 2
-                        const halfDeg = Math.min((effHfov || 90) / 2, 72)
-                        const halfRad = halfDeg * Math.PI / 180
-                        const maxD = doriResult[0].feet
-                        const scale = (W - cx - 6) / maxD
-                        const xOf = d => cx + d * scale
-                        const tOf = d => Math.max(3, cy - d * Math.tan(halfRad))
-                        const bOf = d => Math.min(H - 3, cy + d * Math.tan(halfRad))
-                        const distances = doriResult.map(r => r.feet)
-                        const zoneFills   = ['#22c55e28','#3b82f628','#eab30828','#ef444428']
-                        const zoneStrokes = ['#22c55e',  '#3b82f6',  '#eab308',  '#ef4444'  ]
-                        const abbr        = ['D','O','R','I']
-
-                        return (
-                          <>
-                            {/* Zone diagram */}
-                            <div className="bg-[#060d18] rounded-lg border border-[#2a3d55] overflow-hidden">
-                              <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{ height: 92 }}>
-                                {/* Zones drawn farthest → nearest so red sits on top */}
-                                {distances.map((d, i) => {
-                                  const prevD = i < distances.length - 1 ? distances[i + 1] : 0
-                                  const pts = prevD === 0
-                                    ? `${cx},${cy} ${xOf(d)},${tOf(d)} ${xOf(d)},${bOf(d)}`
-                                    : `${xOf(prevD)},${tOf(prevD)} ${xOf(d)},${tOf(d)} ${xOf(d)},${bOf(d)} ${xOf(prevD)},${bOf(prevD)}`
-                                  return <polygon key={i} points={pts} fill={zoneFills[i]} />
-                                })}
-
-                                {/* Fan outline */}
-                                <line x1={cx} y1={cy} x2={xOf(maxD)} y2={tOf(maxD)} stroke="#22c55e" strokeWidth={0.7} opacity={0.35} />
-                                <line x1={cx} y1={cy} x2={xOf(maxD)} y2={bOf(maxD)} stroke="#22c55e" strokeWidth={0.7} opacity={0.35} />
-
-                                {/* Zone boundary lines + abbreviation labels */}
-                                {distances.map((d, i) => (
-                                  <g key={i}>
-                                    <line x1={xOf(d)} y1={tOf(d)} x2={xOf(d)} y2={bOf(d)}
-                                      stroke={zoneStrokes[i]} strokeWidth={1} opacity={0.75} />
-                                    <text x={xOf(d) - 2} y={tOf(d) - 2}
-                                      textAnchor="end" fontSize={7.5} fill={zoneStrokes[i]}
-                                      fontFamily="ui-monospace,monospace" fontWeight="bold">
-                                      {abbr[i]}
-                                    </text>
-                                    <text x={xOf(d)} y={H - 3}
-                                      textAnchor="middle" fontSize={6.5} fill={zoneStrokes[i]}
-                                      fontFamily="ui-monospace,monospace" opacity={0.8}>
-                                      {d.toFixed(0)}ft
-                                    </text>
-                                  </g>
-                                ))}
-
-                                {/* Camera body */}
-                                <rect x={2} y={cy - 8} width={14} height={16} rx={2} fill="#C8622A" />
-                                <circle cx={9} cy={cy} r={5} fill="#060d18" stroke="#C8622A" strokeWidth={1} />
-                                <circle cx={9} cy={cy} r={2} fill="#2a3d55" />
-                              </svg>
-                            </div>
-
-                            {/* Results table */}
-                            <div className="bg-[#0F1C2E] rounded-lg border border-[#2a3d55] overflow-hidden">
-                              <div className="px-3 py-1.5 border-b border-[#2a3d55] flex justify-between text-xs text-[#4a5a6a]">
-                                <span>Level</span>
-                                <span>PPM</span>
-                                <span>Distance</span>
-                              </div>
-                              <div className="divide-y divide-[#2a3d55]/50">
-                                {doriResult.map(({ label, ppm, meters, feet, color }) => (
-                                  <div key={label} className="flex items-center px-3 py-2 gap-2">
-                                    <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${color}`} />
-                                    <span className="text-white text-xs font-medium flex-1">{label}</span>
-                                    <span className="text-[#8A9AB0] text-xs w-10 text-center">{ppm}</span>
-                                    <span className="text-white text-xs font-mono text-right">
-                                      {feet.toFixed(0)}ft <span className="text-[#4a5a6a]">/ {meters.toFixed(0)}m</span>
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          </>
-                        )
-                      })() : (
-                        <p className="text-[#4a5a6a] text-xs">
-                          {doriMode === 'hfov'
-                            ? 'Enter HFoV and resolution to calculate distances.'
-                            : 'Enter focal length, sensor size, and resolution.'}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </div>
-              )
-            })()}
 
             {/* Symbol size */}
             <div>
