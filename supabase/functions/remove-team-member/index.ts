@@ -21,8 +21,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { userId } = await req.json()
+    const { userId, reactivate } = await req.json()
     if (!userId) throw new Error('userId required')
+    if (userId === profile.id) throw new Error("You can't remove yourself.")
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -42,20 +43,34 @@ Deno.serve(async (req) => {
       })
     }
 
-    if (target.org_role === 'admin' || target.role === 'admin') {
-      return new Response(JSON.stringify({ error: 'Admin accounts can only be removed directly in Supabase.' }), {
+    if (!reactivate && (target.org_role === 'admin' || target.role === 'admin')) {
+      return new Response(JSON.stringify({ error: 'Change this person to a non-admin role first, then remove them.' }), {
         status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
     }
 
-    // Delete profile first, then auth user
-    await adminSupabase.from('profiles').delete().eq('id', userId)
+    // Deactivate, never delete: their proposals, jobs, tickets and history stay intact
+    // (deleting would cascade away job schedules, KPI/goal targets and team memberships).
+    const { error: profileErr } = await adminSupabase.from('profiles')
+      .update({ deactivated_at: reactivate ? null : new Date().toISOString() })
+      .eq('id', userId)
+    if (profileErr) throw new Error(`Could not update the profile: ${profileErr.message}`)
 
-    await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
-      method: 'DELETE',
-      headers: { 'apikey': serviceKey, 'Authorization': `Bearer ${serviceKey}` }
+    // Block or restore login
+    const banRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
+      method: 'PUT',
+      headers: { 'apikey': serviceKey, 'Authorization': `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ban_duration: reactivate ? 'none' : '876000h' }),
     })
+    if (!banRes.ok) {
+      // Undo the profile change so the two never disagree
+      await adminSupabase.from('profiles').update({ deactivated_at: reactivate ? new Date().toISOString() : null }).eq('id', userId)
+      throw new Error(`Could not ${reactivate ? 'restore' : 'block'} their login (${banRes.status})`)
+    }
+
+    // Stop push notifications to their devices
+    if (!reactivate) await adminSupabase.from('push_tokens').delete().eq('user_id', userId)
 
     return new Response(JSON.stringify({ success: true }), {
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }

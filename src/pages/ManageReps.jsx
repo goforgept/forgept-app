@@ -78,6 +78,7 @@ export default function ManageReps({ isAdmin, featureProposals = true, featureCR
       .from('profiles')
       .select('id, full_name, email, role, org_role, created_at, permissions')
       .eq('org_id', orgId)
+      .is('deactivated_at', null)
       .order('created_at', { ascending: false })
     setReps((data || []).map(r => ({ ...r, permissions: r.permissions || {} })))
     setLoading(false)
@@ -104,7 +105,7 @@ export default function ManageReps({ isAdmin, featureProposals = true, featureCR
   }
 
   const handleRemoveMember = async (rep) => {
-    if (!window.confirm(`Remove ${rep.full_name || rep.email} from your team? This cannot be undone.`)) return
+    if (!window.confirm(`Remove ${rep.full_name || rep.email} from your team? They lose access immediately; their proposals and history are kept.`)) return
     setDeletingId(rep.id)
     const { data: { session } } = await supabase.auth.getSession()
     const res = await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/remove-team-member', {

@@ -603,7 +603,7 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
       const [{ data: rolesData }, { data: membersData }, { data: laborRatesData }] = await Promise.all([
         supabase.from('org_roles').select('*').eq('org_id', profile.org_id).order('created_at'),
         supabase.from('profiles')
-          .select('id, full_name, email, org_role, org_role_id, permission_overrides, created_at, job_title, phone, labor_role, org_roles(id, name, is_admin)')
+          .select('id, full_name, email, org_role, org_role_id, permission_overrides, created_at, job_title, phone, labor_role, deactivated_at, org_roles(id, name, is_admin)')
           .eq('org_id', profile.org_id)
           .order('created_at'),
         supabase.from('labor_rates').select('role').eq('org_id', profile.org_id).order('sort_order'),
@@ -662,19 +662,22 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
     setEditRole(null)
   }
 
-  const handleRemoveMember = async (memberId) => {
-    if (!confirm('Remove this team member? They will lose access immediately.')) return
+  const handleRemoveMember = async (memberId, reactivate = false) => {
+    if (!confirm(reactivate
+      ? 'Reactivate this team member? They will be able to sign in again.'
+      : 'Remove this team member? They lose access immediately. Their proposals, jobs and history are kept, and you can reactivate them later.')) return
     setRemovingId(memberId)
     try {
       const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/remove-team-member', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
-        body: JSON.stringify({ userId: memberId }),
+        body: JSON.stringify({ userId: memberId, reactivate }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error || 'Failed to remove member')
-      setMembers(prev => prev.filter(m => m.id !== memberId))
+      if (!res.ok || json.error) throw new Error(json.error || 'Failed to update member')
+      const at = reactivate ? null : new Date().toISOString()
+      setMembers(prev => prev.map(m => m.id === memberId ? { ...m, deactivated_at: at } : m))
     } catch (err) {
       alert('Error: ' + err.message)
     } finally {
@@ -697,7 +700,9 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
     setEditMember(null)
   }
 
-  const roleMemberCount = (roleId) => members.filter(m => m.org_role_id === roleId).length
+  const activeMembers = members.filter(m => !m.deactivated_at)
+  const deactivatedMembers = members.filter(m => m.deactivated_at)
+  const roleMemberCount = (roleId) => activeMembers.filter(m => m.org_role_id === roleId).length
 
   const inputClass = "w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
 
@@ -807,7 +812,7 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
               tab === key ? 'border-fp-brand text-fp-brand' : 'border-transparent text-fp-muted hover:text-fp-text'
             }`}>
             {label}
-            {key === 'members' && <span className="ml-1.5 text-xs text-fp-muted">({members.length})</span>}
+            {key === 'members' && <span className="ml-1.5 text-xs text-fp-muted">({activeMembers.length})</span>}
             {key === 'roles' && <span className="ml-1.5 text-xs text-fp-muted">({roles.length})</span>}
           </button>
         ))}
@@ -827,7 +832,7 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-fp-border/50">
-              {members.map(m => {
+              {activeMembers.map(m => {
                 const overrideCount = Object.keys(m.permission_overrides || {}).length
                 return (
                   <tr key={m.id} className="hover:bg-fp-inset/50">
@@ -876,6 +881,24 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
               })}
             </tbody>
           </table>
+          {deactivatedMembers.length > 0 && (
+            <div className="border-t border-fp-border px-4 py-3">
+              <p className="text-fp-muted text-xs font-semibold uppercase tracking-wide mb-2">Deactivated ({deactivatedMembers.length})</p>
+              <ul className="space-y-1.5">
+                {deactivatedMembers.map(m => (
+                  <li key={m.id} className="flex items-center justify-between gap-3 text-sm">
+                    <span className="text-fp-muted truncate">{m.full_name || m.email}<span className="text-xs"> · since {new Date(m.deactivated_at).toLocaleDateString()}</span></span>
+                    {currentOrgRole === 'admin' && (
+                      <button onClick={() => handleRemoveMember(m.id, true)} disabled={removingId === m.id}
+                        className="text-fp-muted hover:text-fp-brand text-xs font-medium whitespace-nowrap disabled:opacity-50">
+                        {removingId === m.id ? '...' : 'Reactivate'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 
