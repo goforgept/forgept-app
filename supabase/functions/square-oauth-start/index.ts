@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { oauthStarter, signState } from "../_shared/oauthState.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': 'https://app.goforgept.com',
@@ -22,11 +23,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { org_id } = await req.json()
-    if (!org_id) {
-      return new Response(JSON.stringify({ error: 'org_id required' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      })
+    const who = await oauthStarter(req, true)
+    if (!who.profile) {
+      return new Response(JSON.stringify({ error: who.error }), { status: who.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
     const appId = (Deno.env.get('SQUARE_APP_ID') ?? '').trim()
@@ -40,7 +39,7 @@ Deno.serve(async (req) => {
     }
 
     // State param prevents CSRF — encode org_id + timestamp
-    const state = btoa(JSON.stringify({ org_id, ts: Date.now() }))
+    const state = await signState('square', { org_id: who.profile.org_id })
 
     const params = new URLSearchParams({
       client_id: appId,

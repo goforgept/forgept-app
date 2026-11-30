@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { hasBearerSecret } from "../_shared/cron.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -23,6 +24,12 @@ function extractName(from: string): string {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders })
+  }
+
+  // Only our email worker may create tickets (it sends Bearer INBOUND_EMAIL_SECRET).
+  // Without this anyone could post fake emails and open tickets in any company.
+  if (!hasBearerSecret(req, 'INBOUND_EMAIL_SECRET')) {
+    return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
   }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL')

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { secretMatches } from "../_shared/cron.ts"
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -11,10 +12,9 @@ const json = (data: unknown, status = 200) =>
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
 
-  const saPassword = Deno.env.get('SA_PASSWORD') ?? ''
   const body = await req.json().catch(() => ({})) as Record<string, string>
 
-  if (!body.sa_password || body.sa_password !== saPassword) return json({ error: 'Unauthorized' }, 401)
+  if (!secretMatches(body.sa_password, 'SA_PASSWORD', 1)) return json({ error: 'Unauthorized' }, 401)
 
   const adminClient = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',

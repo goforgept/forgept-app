@@ -214,9 +214,10 @@ export default function IntegrationsTab({
       const { data: { user } } = await supabase.auth.getUser()
       const { data: p } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
       if (!p?.org_id) throw new Error('Could not find your organization.')
+      const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/qbo-oauth-start', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ org_id: p.org_id })
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ org_id: p.org_id })  // ignored by the new function; kept for the old one during rollout
       })
       const data = await res.json()
       if (data.url && /^https:\/\//.test(data.url)) window.location.href = data.url
@@ -257,9 +258,10 @@ export default function IntegrationsTab({
       const { data: { user } } = await supabase.auth.getUser()
       const { data: p } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
       if (!p?.org_id) throw new Error('Could not find your organization.')
+      const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/google-oauth-start', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ org_id: p.org_id, user_id: user.id })
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ org_id: p.org_id, user_id: user.id })  // ignored by the new function; kept for the old one during rollout
       })
       const data = await res.json()
       if (data.url && /^https:\/\//.test(data.url)) window.location.href = data.url
@@ -282,9 +284,10 @@ export default function IntegrationsTab({
       const { data: { user } } = await supabase.auth.getUser()
       const { data: p } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
       if (!p?.org_id) throw new Error('Could not find your organization.')
+      const { data: { session } } = await supabase.auth.getSession()
       const res = await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/microsoft-oauth-start', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ org_id: p.org_id, user_id: user.id })
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${session?.access_token}` },
+        body: JSON.stringify({ org_id: p.org_id, user_id: user.id })  // ignored by the new function; kept for the old one during rollout
       })
       const data = await res.json()
       if (data.url && /^https:\/\//.test(data.url)) window.location.href = data.url

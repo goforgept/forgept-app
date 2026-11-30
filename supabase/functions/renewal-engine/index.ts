@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { isCronRequest } from "../_shared/cron.ts"
 import { sendEmail } from "../_shared/email.ts"
 
 const corsHeaders = {
@@ -10,9 +11,7 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   // Cron function — protected by secret key
-  const cronSecret = Deno.env.get('CRON_SECRET') ?? ''
-  const authHeader = req.headers.get('Authorization')
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!isCronRequest(req)) {
     return new Response(JSON.stringify({ error: 'Unauthorized' }), {
       status: 401,
       headers: { ...corsHeaders, 'Content-Type': 'application/json' }

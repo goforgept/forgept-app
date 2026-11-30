@@ -1,5 +1,5 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { oauthStarter, signState } from '../_shared/oauthState.ts'
 
 serve(async (req) => {
   const corsHeaders = {
@@ -9,17 +9,15 @@ serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
   try {
-    const { org_id } = await req.json()
-    if (!org_id) {
-      return new Response(JSON.stringify({ error: 'org_id required' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      })
+    const who = await oauthStarter(req, true)
+    if (!who.profile) {
+      return new Response(JSON.stringify({ error: who.error }), { status: who.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
     const clientId = Deno.env.get('QBO_CLIENT_ID')!
     const redirectUri = Deno.env.get('QBO_REDIRECT_URI')!
     const scope = 'com.intuit.quickbooks.accounting com.intuit.quickbooks.payment'
-    const state = btoa(JSON.stringify({ org_id }))
+    const state = await signState('qbo', { org_id: who.profile.org_id })
 
     const authUrl = `https://appcenter.intuit.com/connect/oauth2?` +
       `client_id=${clientId}` +

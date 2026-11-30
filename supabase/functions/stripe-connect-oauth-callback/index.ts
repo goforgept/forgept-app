@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { verifyState } from "../_shared/oauthState.ts"
 
 Deno.serve(async (req) => {
   const url = new URL(req.url)
@@ -12,17 +13,8 @@ Deno.serve(async (req) => {
     return Response.redirect(`${appUrl}/settings?tab=integrations&stripe_connect_error=${error || 'missing_params'}`)
   }
 
-  let org_id: string
-  try {
-    const decoded = JSON.parse(atob(state))
-    org_id = decoded.org_id
-    if (Date.now() - decoded.ts > 10 * 60 * 1000) {
-      return Response.redirect(`${appUrl}/settings?tab=integrations&stripe_connect_error=state_expired`)
-    }
-  } catch {
-    return Response.redirect(`${appUrl}/settings?tab=integrations&stripe_connect_error=invalid_state`)
-  }
-
+  // Only trust a state we signed for this provider in the last 10 minutes
+  const org_id = (await verifyState('stripe', state))?.org_id
   if (!org_id) {
     return Response.redirect(`${appUrl}/settings?tab=integrations&stripe_connect_error=invalid_state`)
   }

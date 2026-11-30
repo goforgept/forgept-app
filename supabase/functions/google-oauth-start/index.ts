@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { oauthStarter, signState } from "../_shared/oauthState.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,13 +12,9 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { org_id, user_id } = await req.json()
-
-    if (!org_id || !user_id) {
-      return new Response(JSON.stringify({ error: 'Missing org_id or user_id' }), {
-        status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      })
+    const who = await oauthStarter(req, false)
+    if (!who.profile) {
+      return new Response(JSON.stringify({ error: who.error }), { status: who.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
     }
 
     const clientId = Deno.env.get('GOOGLE_CLIENT_ID')
@@ -30,12 +27,8 @@ Deno.serve(async (req) => {
       })
     }
 
-    // Encode state with org_id, user_id and timestamp for security
-    const state = btoa(JSON.stringify({
-      org_id,
-      user_id,
-      ts: Date.now()
-    }))
+    // Signed: the callback only accepts states we issued for this signed-in user
+    const state = await signState('google', { org_id: who.profile.org_id, user_id: who.profile.id })
 
     const scopes = [
       'https://www.googleapis.com/auth/calendar',

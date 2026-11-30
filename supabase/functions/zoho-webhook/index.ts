@@ -23,7 +23,8 @@ Deno.serve(async (req) => {
     .single()
 
   if (!org?.zoho_crm_connected) return new Response('Not connected', { status: 403 })
-  if (org.zoho_webhook_token && token !== org.zoho_webhook_token) return new Response('Forbidden', { status: 403 })
+  // Every CRM connection gets a token; without one, nothing legitimate can be calling
+  if (!org.zoho_webhook_token || token !== org.zoho_webhook_token) return new Response('Forbidden', { status: 403 })
 
   let body: any
   try { body = await req.json() } catch { return new Response('Bad Request', { status: 400 }) }

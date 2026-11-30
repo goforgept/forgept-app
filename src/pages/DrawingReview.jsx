@@ -394,7 +394,8 @@ export default function DrawingReview() {
               .in('drawing_sheet_id', sheetIds)
               .order('created_at', { ascending: true })
           : Promise.resolve({ data: [] }),
-        supabase.from('profiles').select('company_name, logo_url, primary_color').eq('org_id', pkgData.org_id).limit(1).single(),
+        // Branding only, looked up by share link (visitors can't read profiles directly)
+        supabase.rpc('share_branding', { p_token: token }).maybeSingle(),
         supabase.from('drawing_review_comments').select('*').eq('share_token', token).order('created_at', { ascending: true }),
       ])
 

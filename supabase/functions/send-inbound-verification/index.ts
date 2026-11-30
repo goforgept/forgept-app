@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { sendEmail } from "../_shared/email.ts"
+import { oauthStarter } from "../_shared/oauthState.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -16,10 +17,16 @@ Deno.serve(async (req) => {
   const appUrl = Deno.env.get('APP_URL') || 'https://app.goforgept.com'
 
   try {
-    const { org_id, domain } = await req.json()
+    // Admins of the org only; the org comes from the session, not the request
+    const who = await oauthStarter(req, true)
+    if (!who.profile) {
+      return new Response(JSON.stringify({ error: who.error }), { status: who.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
+    }
+    const org_id = who.profile.org_id
+    const { domain } = await req.json()
 
-    if (!org_id || !domain) {
-      return new Response(JSON.stringify({ error: 'Missing org_id or domain' }), {
+    if (!domain) {
+      return new Response(JSON.stringify({ error: 'Missing domain' }), {
         status: 400,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       })
@@ -46,11 +53,13 @@ Deno.serve(async (req) => {
     }
 
     // Generate a secure verification token
+    // Settings decodes org_id/expires from it; the nonce makes it unguessable
     const token = btoa(JSON.stringify({
       org_id,
       domain: domain.toLowerCase(),
       ts: Date.now(),
-      expires: Date.now() + 24 * 60 * 60 * 1000 // 24 hours
+      expires: Date.now() + 24 * 60 * 60 * 1000, // 24 hours
+      nonce: crypto.randomUUID(),
     }))
 
     // Store token on org

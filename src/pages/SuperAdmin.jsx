@@ -545,7 +545,7 @@ export default function SuperAdmin() {
   const approveRequest = async (request) => {
     try {
       const { data, error } = await supabase.functions.invoke('approve-request', {
-        body: { requestId: request.id, fullName: request.full_name, email: request.email, companyName: request.company_name }
+        body: { requestId: request.id, fullName: request.full_name, email: request.email, companyName: request.company_name, sa_password: getSaPassword() }
       })
       if (error) alert('Error approving request: ' + error.message)
       else if (data?.success) fetchData()

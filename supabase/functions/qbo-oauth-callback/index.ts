@@ -1,5 +1,6 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { verifyState } from '../_shared/oauthState.ts'
 
 serve(async (req) => {
   const url = new URL(req.url)
@@ -19,8 +20,11 @@ serve(async (req) => {
   }
 
   try {
-    const stateData = JSON.parse(atob(decodeURIComponent(state)))
-    const { org_id } = stateData
+    // Only trust a state we signed for QuickBooks in the last 10 minutes
+    const org_id = (await verifyState('qbo', state))?.org_id
+    if (!org_id) {
+      return new Response(null, { status: 302, headers: { Location: `${appUrl}&qbo_error=invalid_state` } })
+    }
 
     const clientId = Deno.env.get('QBO_CLIENT_ID')!
     const clientSecret = Deno.env.get('QBO_CLIENT_SECRET')!

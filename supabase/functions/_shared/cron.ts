@@ -4,13 +4,23 @@
 
 /** True when the request carries `Authorization: Bearer <CRON_SECRET>`. Constant-time compare. */
 export function isCronRequest(req: Request): boolean {
-  const secret = Deno.env.get('CRON_SECRET') ?? ''
-  if (secret.length < 16) {
-    console.error('CRON_SECRET is missing or too short — refusing scheduled call')
+  return hasBearerSecret(req, 'CRON_SECRET')
+}
+
+/** True when the request carries `Authorization: Bearer <value of env var secretName>`. */
+export function hasBearerSecret(req: Request, secretName: string): boolean {
+  const header = req.headers.get('Authorization') ?? ''
+  return secretMatches(header.startsWith('Bearer ') ? header.slice(7) : '', secretName)
+}
+
+/** Constant-time check of `given` against env var `secretName` (refuses if unset or shorter than minLength). */
+export function secretMatches(given: unknown, secretName: string, minLength = 16): boolean {
+  const secret = Deno.env.get(secretName) ?? ''
+  if (secret.length < Math.max(1, minLength)) {
+    console.error(`${secretName} is missing or too short — refusing call`)
     return false
   }
-  const header = req.headers.get('Authorization') ?? ''
-  const given = header.startsWith('Bearer ') ? header.slice(7) : ''
+  if (typeof given !== 'string') return false
   const a = new TextEncoder().encode(given)
   const b = new TextEncoder().encode(secret)
   let diff = a.length ^ b.length

@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { verifyState } from "../_shared/oauthState.ts"
 
 Deno.serve(async (req) => {
   const url = new URL(req.url)
@@ -12,21 +13,10 @@ Deno.serve(async (req) => {
     return Response.redirect(`${appUrl}/settings?tab=integrations&google_error=${error || 'missing_params'}`)
   }
 
-  // Decode and validate state
-  let org_id: string
-  let user_id: string
-  try {
-    const decoded = JSON.parse(atob(state))
-    org_id = decoded.org_id
-    user_id = decoded.user_id
-    // Reject if state is older than 10 minutes
-    if (Date.now() - decoded.ts > 10 * 60 * 1000) {
-      return Response.redirect(`${appUrl}/settings?tab=integrations&google_error=state_expired`)
-    }
-  } catch {
-    return Response.redirect(`${appUrl}/settings?tab=integrations&google_error=invalid_state`)
-  }
-
+  // Only trust a state we signed for this provider in the last 10 minutes
+  const verified = await verifyState('google', state)
+  const org_id = verified?.org_id
+  const user_id = verified?.user_id
   if (!org_id || !user_id) {
     return Response.redirect(`${appUrl}/settings?tab=integrations&google_error=invalid_state`)
   }

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
+import { secretMatches } from "../_shared/cron.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -18,7 +19,6 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
   const serviceKey  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
   const anonKey     = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
-  const saPassword  = Deno.env.get('SA_PASSWORD') ?? ''
 
   try {
     // Read body once — may contain sa_password for password-based auth
@@ -29,7 +29,7 @@ Deno.serve(async (req) => {
 
     if (body.sa_password) {
       // Password-based auth — allows access regardless of which user is logged in
-      if (!saPassword || body.sa_password !== saPassword) return unauth('Invalid password')
+      if (!secretMatches(body.sa_password, 'SA_PASSWORD', 1)) return unauth('Invalid password')
       authorized = true
     } else {
       // Legacy: role-based auth via Bearer token

@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { sendEmail } from "../_shared/email.ts"
+import { secretMatches } from "../_shared/cron.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -11,22 +12,22 @@ Deno.serve(async (req) => {
     return new Response('ok', { headers: corsHeaders })
   }
 
-  const authHeader = req.headers.get('Authorization')
-  if (!authHeader?.startsWith('Bearer ')) {
-    return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-      status: 401,
-      headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-    })
-  }
-
   try {
-    const { requestId, fullName, email, companyName } = await req.json()
+    const { requestId, fullName, email, companyName, sa_password } = await req.json()
+
+    // Super admin only (same password as the rest of the Super Admin console)
+    if (!secretMatches(sa_password, 'SA_PASSWORD', 1)) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      })
+    }
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
 
     // Create auth user with a temporary password
-    const tempPassword = Math.random().toString(36).slice(-10) + 'A1!'
+    const tempPassword = crypto.randomUUID().replace(/-/g, '').slice(0, 16) + 'A1!'
 
     const authRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
       method: 'POST',
