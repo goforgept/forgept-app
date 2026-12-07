@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { useProfile } from '../context/ProfileContext'
+import { fetchTiers } from '../lib/pricingTiers'
 
 const INDUSTRIES = [
   'Electrical', 'Mechanical', 'Plumbing', 'HVAC', 'Audio/Visual', 'Security',
@@ -23,6 +24,12 @@ export default function NewProposal() {
   const [taxRate, setTaxRate] = useState('')
   const [taxExempt, setTaxExempt] = useState(false)
   const [errors, setErrors] = useState({})
+  // Manufacturer partner tiers: set the tier when this proposal creates a new client
+  const [tiers, setTiers] = useState([])
+  const [newTierId, setNewTierId] = useState('')
+  useEffect(() => {
+    if (profile?.org_id && profile?.organizations?.org_type === 'manufacturer') fetchTiers(profile.org_id).then(setTiers)
+  }, [profile?.org_id, profile?.organizations?.org_type])
 
   const [dealAmount, setDealAmount] = useState('')
   const [form, setForm] = useState(() => {
@@ -154,6 +161,7 @@ export default function NewProposal() {
         email: form.client_email || '',
         industry: form.industry || '',
         active: true,
+        ...(tiers.length ? { pricing_tier_id: newTierId || null } : {}),
       }).select().single()
       if (newClient) {
         clientId = newClient.id
@@ -383,6 +391,15 @@ export default function NewProposal() {
                   className={inputClass('client_email')}
                 />
               </div>
+              {tiers.length > 0 && !selectedClientId && (
+                <div className="col-span-2">
+                  <label className="text-fp-muted text-xs mb-1 block" htmlFor="np-tier">Partner Tier <span className="opacity-70">(for the new client)</span></label>
+                  <select id="np-tier" value={newTierId} onChange={e => setNewTierId(e.target.value)} className={inputClass('pricing_tier')}>
+                    <option value="">None (MSRP)</option>
+                    {tiers.map(t => <option key={t.id} value={t.id}>{t.name} ({t.default_discount_percent}% off)</option>)}
+                  </select>
+                </div>
+              )}
             </div>
 
             {selectedClientId && (

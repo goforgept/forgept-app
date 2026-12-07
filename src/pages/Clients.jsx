@@ -7,6 +7,8 @@ import AddressAutocomplete from '../components/AddressAutocomplete'
 import { usePermissions } from '../hooks/usePermissions'
 import { normalizeLinkedIn } from '../lib/linkedin'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER, BulkTagBar, TagEditor, applyTags } from '../components/tags/tags'
+import { useProfile } from '../context/ProfileContext'
+import { fetchTiers } from '../lib/pricingTiers'
 
 const emptyForm = {
   client_type: 'commercial',
@@ -55,6 +57,13 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [orgId, setOrgId] = useState(null)
+  // Manufacturer partner tiers (empty for everyone else): pick one when adding a partner
+  const { profile: myProfile } = useProfile()
+  const [tiers, setTiers] = useState([])
+  const [newTierId, setNewTierId] = useState('')
+  useEffect(() => {
+    if (orgId && myProfile?.organizations?.org_type === 'manufacturer') fetchTiers(orgId).then(setTiers)
+  }, [orgId, myProfile?.organizations?.org_type])
   const [form, setForm] = useState(emptyForm)
   const [search, setSearch] = useState('')
   const [filterIndustry, setFilterIndustry] = useState('')
@@ -105,6 +114,7 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
   }
 
   const handleAdd = async () => {
+    const tierId = newTierId
     setSaving(true)
     setError(null)
     if (form.client_type === 'residential') {
@@ -114,12 +124,13 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
     }
 
     const { data: newClient, error } = await supabase.from('clients')
-      .insert({ ...form, active: true, org_id: orgId })
+      .insert({ ...form, active: true, org_id: orgId, ...(tiers.length ? { pricing_tier_id: tierId || null } : {}) })
       .select('id').single()
 
     if (error) { setError(error.message); setSaving(false); return }
 
     setForm(emptyForm)
+    setNewTierId('')
     setPanel(null)
     setShowModal(false)
     setSaving(false)
@@ -579,6 +590,16 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
                     className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
                   />
                 </div>
+                {tiers.length > 0 && (
+                  <div>
+                    <label className="text-fp-muted text-xs mb-1 block" htmlFor="new-client-tier">Partner Tier</label>
+                    <select id="new-client-tier" value={newTierId} onChange={e => setNewTierId(e.target.value)}
+                      className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand">
+                      <option value="">None (MSRP)</option>
+                      {tiers.map(t => <option key={t.id} value={t.id}>{t.name} ({t.default_discount_percent}% off)</option>)}
+                    </select>
+                  </div>
+                )}
                 <div>
                   <label className="text-fp-muted text-xs mb-1 block">Industry</label>
                   <select value={form.industry}

@@ -1178,6 +1178,22 @@ export default function ProposalDetail({ isAdmin }) {
     if (!q.trim()) { setLibraryResults([]); return }
     setLibraryLoading(true)
 
+    // Manufacturers search their own Catalog (products), priced at the partner's tier
+    if (orgType === 'manufacturer') {
+      const safe = q.replace(/[,()%]/g, ' ').trim()
+      const { data: own } = await supabase.from('products').select('*')
+        .eq('org_id', proposal?.org_id).eq('active', true)
+        .or(`name.ilike.%${safe}%,part_number.ilike.%${safe}%,category.ilike.%${safe}%,description.ilike.%${safe}%`)
+        .order('name').limit(30)
+      setLibraryResults((own || []).map(p => ({
+        id: `own_${p.id}`, _ownProduct: p, _tierPrice: priceCatalogProduct(p, activeTier, dealRegPoints),
+        item_name: p.name, part_number: p.part_number, category: p.category, unit: p.unit, msrp: p.msrp,
+        product_library_pricing: [],
+      })))
+      setLibraryLoading(false)
+      return
+    }
+
     const [{ data: prods }, catalogRes] = await Promise.all([
       supabase
         .from('product_library')
@@ -1226,6 +1242,20 @@ export default function ProposalDetail({ isAdmin }) {
 
     for (const prod of libraryResults) {
       if (!librarySelectedItems.has(prod.id)) continue
+
+      // Manufacturer's own catalog product: priced at the tier (or cost + markup without one)
+      if (prod._ownProduct) {
+        const p = prod._ownProduct
+        const priced = priceCatalogProduct(p, activeTier, dealRegPoints)
+        newLines.push({
+          proposal_id: id, item_name: p.name, manufacturer: '', part_number_sku: p.part_number || '',
+          quantity: '1', unit: p.unit || 'ea', category: p.category || '', vendor: '',
+          your_cost_unit: priced.your_cost_unit, markup_percent: priced.markup_percent,
+          customer_price_unit: priced.customer_price_unit, customer_price_total: priced.customer_price_unit || '',
+          msrp_unit: priced.msrp_unit, pricing_status: priced.pricing_status,
+        })
+        continue
+      }
 
       // Catalog item not yet in library — copy it now
       if (prod._fromCatalog) {
@@ -1282,6 +1312,8 @@ export default function ProposalDetail({ isAdmin }) {
         msrp_unit: prod.msrp ? String(prod.msrp) : '',
       })
     }
+    // Remember which tier priced this quote, so a later tier change on the client can be flagged
+    if (orgType === 'manufacturer' && newLines.length && activeTier && !partnerPricing.pricing_tier_id) savePartnerPricing({ pricing_tier_id: activeTier.id })
     if (!editingBOM) {
       setEditLines([...lineItems.map(l => ({ ...l })), ...newLines])
       setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))

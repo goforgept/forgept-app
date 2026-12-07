@@ -158,7 +158,7 @@ export default function BomSection({
       {canEdit && <div className="mb-4 relative">
         <input
           type="text"
-          placeholder="🔍 Search product library..."
+          placeholder={orgType === 'manufacturer' ? '🔍 Search catalog...' : '🔍 Search product library...'}
           value={librarySearch}
           onChange={e => { setShowLibrarySearch(true); onSearchLibrary(e.target.value) }}
           onFocus={() => setShowLibrarySearch(true)}
@@ -198,7 +198,14 @@ export default function BomSection({
                             </div>
                           </div>
                           <div className="shrink-0 text-right" onClick={e => e.stopPropagation()}>
-                            {prod._fromCatalog ? (
+                            {prod._ownProduct ? (
+                              <div>
+                                {prod._tierPrice?.customer_price_unit
+                                  ? <p className="text-[#C8622A] text-sm font-semibold">${Number(prod._tierPrice.customer_price_unit).toFixed(2)}</p>
+                                  : <span className="text-fp-muted text-xs">No price</span>}
+                                {prod.msrp > 0 && <p className="text-fp-muted text-xs">MSRP ${Number(prod.msrp).toFixed(2)}{prod._tierPrice?.discount_percent ? ` · ${prod._tierPrice.discount_percent}% off` : ''}</p>}
+                              </div>
+                            ) : prod._fromCatalog ? (
                               <div>
                                 {prod.msrp && <p className="text-fp-muted text-xs">MSRP ${Number(prod.msrp).toFixed(2)}</p>}
                                 <span className="text-xs text-yellow-400">Add pricing in library</span>
@@ -341,6 +348,7 @@ export default function BomSection({
                       Send RFQs
                     </button>
                   )}
+                  {orgType !== 'manufacturer' && (
                   <button
                     onClick={() => { setMoreOpen(false); onAddToLibrary && onAddToLibrary() }}
                     disabled={selectedForPO.size === 0}
@@ -348,6 +356,7 @@ export default function BomSection({
                     className="w-full text-left px-4 py-2.5 text-sm text-fp-text hover:bg-fp-inset transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
                     {selectedForPO.size > 0 ? `Add to Library (${selectedForPO.size})` : 'Add to Library'}
                   </button>
+                  )}
                   <button onClick={() => { setMoreOpen(false); onLoadTemplate() }}
                     className="w-full text-left px-4 py-2.5 text-sm text-fp-text hover:bg-fp-inset transition-colors">
                     Load Template
