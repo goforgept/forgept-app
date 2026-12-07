@@ -192,7 +192,12 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
       next_invoice_date: editSubForm.next_invoice_date || null,
       auto_invoice: editSubForm.auto_invoice,
     }
-    await supabase.from('bom_line_items').update(updates).eq('id', editingSub.id)
+    const { data: saved, error } = await supabase.from('bom_line_items').update(updates).eq('id', editingSub.id).select('id')
+    if (error || !saved?.length) {
+      setSavingSub(false)
+      alert(`Not saved: ${error?.message || "you don't have permission to edit this item."}`)
+      return
+    }
     setSubscriptions(prev => prev.map(s => s.id === editingSub.id ? { ...s, ...updates } : s))
     setSavingSub(false)
     setEditingSub(null)

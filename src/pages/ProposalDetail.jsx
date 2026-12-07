@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { savePdf, nativeDownload } from '../nativeDownload'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -97,6 +97,8 @@ export default function ProposalDetail({ isAdmin }) {
   const [orderExpectedShip, setOrderExpectedShip] = useState('')
   const [creatingOrder, setCreatingOrder] = useState(false)
   const [renewalDates, setRenewalDates] = useState({})
+  const renewalSaves = useRef({})                 // newest date typed per item
+  const renewalChain = useRef(Promise.resolve())  // renewal date saves run in order
   const [savingRenewal, setSavingRenewal] = useState(false)
   const [showRenewalModal, setShowRenewalModal] = useState(false)
   const [pendingRenewalItems, setPendingRenewalItems] = useState([])
@@ -624,17 +626,20 @@ export default function ProposalDetail({ isAdmin }) {
 
   const saveRenewalModalDates = async ({ frequencies = {}, autoInvoice = {} } = {}) => {
     setSavingRenewal(true)
+    const failed = []
     for (const item of pendingRenewalItems) {
       const date = pendingRenewalDates[item.id]
       if (date) {
-        await supabase.from('bom_line_items').update({
+        const { data: saved, error } = await supabase.from('bom_line_items').update({
           renewal_date: date,
           billing_frequency: frequencies[item.id] || 'Annual',
           auto_invoice: autoInvoice[item.id] || false,
           next_invoice_date: autoInvoice[item.id] ? date : null,
-        }).eq('id', item.id)
+        }).eq('id', item.id).select('id')
+        if (error || !saved?.length) failed.push(`${item.item_name}: ${error?.message || 'no permission'}`)
       }
     }
+    if (failed.length) alert(`These renewal dates were not saved:\n${failed.join('\n')}`)
     setRenewalDates(prev => ({ ...prev, ...pendingRenewalDates }))
     setLineItems(prev => prev.map(l => {
       if (pendingRenewalDates[l.id]) return {
@@ -2977,12 +2982,24 @@ export default function ProposalDetail({ isAdmin }) {
     setProposal(prev => ({ ...prev, proposal_value: newTotal, subtotal_value: preTax, total_customer_value: newTotal }))
   }
 
-  const saveRenewalDate = async (itemId, date) => {
-    setSavingRenewal(true)
-    await supabase.from('bom_line_items').update({ renewal_date: date || null }).eq('id', itemId)
-    setLineItems(prev => prev.map(l => l.id === itemId ? { ...l, renewal_date: date } : l))
+  const saveRenewalDate = (itemId, date) => {
     setRenewalDates(prev => ({ ...prev, [itemId]: date }))
-    setSavingRenewal(false)
+    // Typing a year fires a change per digit (0002, 0020, 0202, 2027): only save a complete, real year
+    if (date && !/^(19|20)\d\d-\d\d-\d\d$/.test(date)) return
+    // Saves for one item run one at a time and only the newest runs, so an older value can't land last
+    renewalSaves.current[itemId] = date
+    const run = async () => {
+      if (renewalSaves.current[itemId] !== date) return
+      setSavingRenewal(true)
+      const { data: saved, error } = await supabase.from('bom_line_items').update({ renewal_date: date || null }).eq('id', itemId).select('id')
+      setSavingRenewal(false)
+      if (error || !saved?.length) {
+        alert(`Renewal date was not saved: ${error?.message || "you don't have permission to edit this proposal's items."}`)
+        return
+      }
+      setLineItems(prev => prev.map(l => l.id === itemId ? { ...l, renewal_date: date } : l))
+    }
+    renewalChain.current = renewalChain.current.then(run, run)
   }
 
   const createOrder = async () => {
