@@ -9,6 +9,7 @@ export default function ProposalsTab({
   defaultLumpSumLabor, setDefaultLumpSumLabor,
   defaultTcFontSize = 9, setDefaultTcFontSize,
   isAdmin, msrpEnabled, onToggleMsrp,
+  offersLabor = null, onToggleOffersLabor,  // manufacturers only (null = not shown)
   docFont, onChangeDocFont,
   pdfHeaderStyle, onChangePdfHeaderStyle,
   pdfColorHeaders, onChangePdfColorHeaders,
@@ -181,6 +182,18 @@ export default function ProposalsTab({
                 <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${msrpEnabled ? 'left-6' : 'left-1'}`} />
               </button>
             </div>
+            {offersLabor !== null && (
+              <div className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
+                <div>
+                  <p className="text-fp-text text-sm font-semibold">We offer labor</p>
+                  <p className="text-fp-muted text-xs mt-0.5">Turn off if you only sell products. Labor is then hidden on proposals (existing labor on older quotes stays as it was).</p>
+                </div>
+                <button onClick={readOnly ? undefined : onToggleOffersLabor} disabled={readOnly} aria-pressed={offersLabor} aria-label="We offer labor"
+                  className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${offersLabor ? 'bg-fp-brand' : 'bg-fp-border'}`}>
+                  <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${offersLabor ? 'left-6' : 'left-1'}`} />
+                </button>
+              </div>
+            )}
             <div>
               <p className="text-fp-text text-sm font-semibold mb-2">PDF Font</p>
               <div className="flex gap-2">

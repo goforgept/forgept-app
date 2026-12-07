@@ -105,6 +105,8 @@ export default function ProposalDetail({ isAdmin }) {
   const [tiers, setTiers] = useState([])
   const [partnerPricing, setPartnerPricing] = useState({ pricing_tier_id: null, deal_reg_number: '', deal_reg_points: '' })
   const [clientTierId, setClientTierId] = useState(null)
+  // Manufacturers can switch labor off in Settings: labor is then hidden and never added
+  const [offersLabor, setOffersLabor] = useState(true)
   const [savingRenewal, setSavingRenewal] = useState(false)
   const [showRenewalModal, setShowRenewalModal] = useState(false)
   const [pendingRenewalItems, setPendingRenewalItems] = useState([])
@@ -243,6 +245,8 @@ export default function ProposalDetail({ isAdmin }) {
   useEffect(() => {
     if (orgType !== 'manufacturer' || !profile?.org_id || !id) return
     fetchTiers(profile.org_id).then(setTiers)
+    supabase.from('organizations').select('offers_labor').eq('id', profile.org_id).maybeSingle()
+      .then(({ data, error }) => { if (!error && data) setOffersLabor(data.offers_labor !== false) })
     supabase.from('proposals').select('pricing_tier_id, deal_reg_number, deal_reg_points').eq('id', id).maybeSingle()
       .then(({ data, error }) => { if (!error && data) setPartnerPricing({ pricing_tier_id: data.pricing_tier_id, deal_reg_number: data.deal_reg_number || '', deal_reg_points: data.deal_reg_points ?? '' }) })
   }, [orgType, profile?.org_id, id])
@@ -2391,7 +2395,7 @@ export default function ProposalDetail({ isAdmin }) {
           const customerPrice = sellPrice || (yourCost && markup ? (parseFloat(yourCost) * (1 + parseFloat(markup) / 100) * (parseFloat(qty) || 1)).toFixed(2) : '0')
           return { role, quantity: qty || '1', unit, your_cost: yourCost, markup: parseFloat(markup) || 35, customer_price: parseFloat(customerPrice) || 0 }
         }).filter(l => l.role)
-        setLaborItems(prev => [...prev.filter(l => l.role), ...newLaborItems])
+        if (offersLabor) setLaborItems(prev => [...prev.filter(l => l.role), ...newLaborItems])
       }
 
       const mapped = filteredRows.map(r => {
@@ -2475,8 +2479,8 @@ export default function ProposalDetail({ isAdmin }) {
         org_id: profile?.org_id,
         name: s.name,
         sort_order: baseOrder + (s.sort_order ?? si),
-        include_labor: s.include_labor,
-        labor_items: s.labor_items || [],
+        include_labor: offersLabor ? s.include_labor : false,
+        labor_items: offersLabor ? (s.labor_items || []) : [],
         isNew: true,
       }
     })
@@ -2494,7 +2498,7 @@ export default function ProposalDetail({ isAdmin }) {
       section_id: l.section_id ? (sectionIdMap[l.section_id] || null) : null,
     }))
 
-    const newLabor = template.labor_items || []
+    const newLabor = offersLabor ? (template.labor_items || []) : []
 
     if (mode === 'replace') {
       setEditSections(newSections)
@@ -3541,7 +3545,7 @@ const analyzeDrawing = async () => {
     }))
     setEditLines([...lineItems.map(l => ({ ...l })), ...newLines])
     setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))
-    if (laborItems.length > 0) {
+    if (offersLabor && laborItems.length > 0) {
       const newLaborItems = laborItems.map(item => ({
         role: item.item_name, quantity: String(item.quantity),
         unit: item.unit === 'hr' ? 'hr' : item.unit === 'day' ? 'day' : 'lot',
@@ -3583,7 +3587,7 @@ const analyzeDrawing = async () => {
     }))
     setEditLines([...lineItems.map(l => ({ ...l })), ...newLines])
     setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))
-    if (laborAI.length > 0) {
+    if (offersLabor && laborAI.length > 0) {
       const newLaborItems = laborAI.map(item => ({ role: item.item_name, quantity: String(item.quantity), unit: item.unit === 'hr' ? 'hr' : item.unit === 'day' ? 'day' : 'lot', your_cost: '', markup: defMkp, customer_price: 0 }))
       setLaborItems(prev => { const existing = prev.filter(l => l.role); return [...existing, ...newLaborItems] })
     }
@@ -4516,6 +4520,7 @@ const analyzeDrawing = async () => {
           canEdit={canEdit}
           onSaveLinePrice={saveLinePrice}
           onSaveLaborPrice={saveLaborPrice}
+          offersLabor={offersLabor}
           proposalLocations={proposalLocations}
           onAddProposalLocation={addProposalLocation}
           onUpdateProposalLocation={updateProposalLocation}
@@ -4682,7 +4687,7 @@ const analyzeDrawing = async () => {
         </div>
       )}
 
-      {showPricingModal && <PricingOptionsModal proposal={proposal} onToggleHideMaterialPrices={toggleHideMaterialPrices} onToggleLaborBreakdown={toggleHideLaborBreakdown} onToggleLumpSumLabor={toggleLumpSumLabor} onToggleShowMsrp={toggleShowMsrp} featureMsrp={features.msrp} onToggleShowCompliance={toggleShowCompliance} featureComplianceFields={features.complianceFields} onToggleShowWarranty={toggleShowWarranty} hasWarranty={!!(proposal?.warranty_text || (profile?.organizations?.warranty_templates || []).length > 0)} onToggleCoverPage={toggleCoverPage} onToggleDisableAutoUpdates={toggleDisableAutoUpdates} onToggleDisableFollowupEmails={toggleDisableFollowupEmails} onClose={() => setShowPricingModal(false)} />}
+      {showPricingModal && <PricingOptionsModal proposal={proposal} offersLabor={offersLabor} onToggleHideMaterialPrices={toggleHideMaterialPrices} onToggleLaborBreakdown={toggleHideLaborBreakdown} onToggleLumpSumLabor={toggleLumpSumLabor} onToggleShowMsrp={toggleShowMsrp} featureMsrp={features.msrp} onToggleShowCompliance={toggleShowCompliance} featureComplianceFields={features.complianceFields} onToggleShowWarranty={toggleShowWarranty} hasWarranty={!!(proposal?.warranty_text || (profile?.organizations?.warranty_templates || []).length > 0)} onToggleCoverPage={toggleCoverPage} onToggleDisableAutoUpdates={toggleDisableAutoUpdates} onToggleDisableFollowupEmails={toggleDisableFollowupEmails} onClose={() => setShowPricingModal(false)} />}
 
       {showMoveModal && moveLineIndex !== null && <MoveLineModal editLines={editLines} moveLineIndex={moveLineIndex} editSections={editSections} onMove={moveLineToSection} onClose={() => { setShowMoveModal(false); setMoveLineIndex(null) }} />}
 

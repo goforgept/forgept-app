@@ -85,6 +85,14 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
   const [savingInvoicing, setSavingInvoicing] = useState(false)
   const [regionsEnabled, setRegionsEnabled] = useState(false)
   const [msrpEnabled, setMsrpEnabled] = useState(false)
+  // Manufacturers: do they sell labor? null = not a manufacturer (setting hidden). Separate query so a
+  // missing column can't break the settings load.
+  const [offersLabor, setOffersLabor] = useState(null)
+  useEffect(() => {
+    if (!profile?.org_id || profile?.organizations?.org_type !== 'manufacturer') return
+    supabase.from('organizations').select('offers_labor').eq('id', profile.org_id).maybeSingle()
+      .then(({ data, error }) => { if (!error && data) setOffersLabor(data.offers_labor !== false) })
+  }, [profile?.org_id, profile?.organizations?.org_type])
   const [docFont, setDocFont] = useState('helvetica')
   const [pdfTableStyle, setPdfTableStyle] = useState('striped')
   const [pdfHeaderStyle, setPdfHeaderStyle] = useState('compact')
@@ -670,6 +678,13 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
               defaultLumpSumLabor={defaultLumpSumLabor} setDefaultLumpSumLabor={setDefaultLumpSumLabor}
               defaultTcFontSize={defaultTcFontSize} setDefaultTcFontSize={setDefaultTcFontSize}
               isAdmin={isAdmin} msrpEnabled={msrpEnabled}
+              offersLabor={offersLabor}
+              onToggleOffersLabor={async () => {
+                const next = !offersLabor
+                setOffersLabor(next)
+                const { error } = await supabase.from('organizations').update({ offers_labor: next }).eq('id', orgId)
+                if (error) { setOffersLabor(!next); alert('Not saved: ' + error.message) }
+              }}
               onToggleMsrp={async () => {
                 const next = !msrpEnabled
                 setMsrpEnabled(next)

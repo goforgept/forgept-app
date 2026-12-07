@@ -57,6 +57,7 @@ export default function BomSection({
   onDeleteRFQ,
   fmt,
   featureMsrp = false,
+  offersLabor = true,  // manufacturers can switch labor off in Settings
   featureComplianceFields = false,
   canEdit = true,
   laborRates = [],
@@ -1305,19 +1306,19 @@ export default function BomSection({
                           ))}
                         </select>
                       )}
-                      <label className="flex items-center gap-2 cursor-pointer">
+                      {offersLabor && <label className="flex items-center gap-2 cursor-pointer">
                         <span className="text-fp-muted text-xs">Include Labor</span>
                         <button onClick={() => onUpdateSection(section.id, 'include_labor', !section.include_labor)}
                           className={`w-9 h-5 rounded-full transition-colors relative ${section.include_labor ? 'bg-[#C8622A]' : 'bg-fp-inset'}`}>
                           <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${section.include_labor ? 'left-4' : 'left-0.5'}`} />
                         </button>
-                      </label>
+                      </label>}
                       <button onClick={() => onDuplicateSection(section.id)} className="text-fp-muted hover:text-fp-brand text-xs transition-colors">⧉ Duplicate</button>
                       <button onClick={() => onDeleteSection(section.id)} className="text-fp-muted hover:text-red-400 text-xs transition-colors">✕ Remove</button>
                     </div>
                     <div className="p-4">
                       {BOMTable({ sectionId: section.id, sectionLabel: section.name || 'this section' })}
-                      {section.include_labor && (
+                      {offersLabor && section.include_labor && (
                         <div className="mt-4 pt-4 border-t border-fp-border">
                           <p className="text-fp-muted text-xs font-semibold uppercase tracking-wide mb-3">Section Labor</p>
                           {/* Mobile cards */}
@@ -1520,19 +1521,19 @@ export default function BomSection({
                       <input type="text" value={section.name} onChange={e => onUpdateSection(section.id, 'name', e.target.value)}
                         placeholder="Section name (e.g. Floor 1, Server Room)"
                         className="flex-1 min-w-[120px] bg-transparent text-fp-text font-semibold text-sm focus:outline-none placeholder-[#2a3d55]" />
-                      <label className="flex items-center gap-2 cursor-pointer">
+                      {offersLabor && <label className="flex items-center gap-2 cursor-pointer">
                         <span className="text-fp-muted text-xs">Include Labor</span>
                         <button onClick={() => onUpdateSection(section.id, 'include_labor', !section.include_labor)}
                           className={`w-9 h-5 rounded-full transition-colors relative ${section.include_labor ? 'bg-[#C8622A]' : 'bg-fp-inset'}`}>
                           <span className={`absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all ${section.include_labor ? 'left-4' : 'left-0.5'}`} />
                         </button>
-                      </label>
+                      </label>}
                       <button onClick={() => onDuplicateSection(section.id)} className="text-fp-muted hover:text-fp-brand text-xs transition-colors">⧉ Duplicate</button>
                       <button onClick={() => onDeleteSection(section.id)} className="text-fp-muted hover:text-red-400 text-xs transition-colors">✕ Remove</button>
                     </div>
                     <div className="p-4">
                       {BOMTable({ sectionId: section.id, sectionLabel: section.name || 'this section' })}
-                      {section.include_labor && (
+                      {offersLabor && section.include_labor && (
                         <div className="mt-4 pt-4 border-t border-fp-border">
                           <p className="text-fp-muted text-xs font-semibold uppercase tracking-wide mb-3">Section Labor</p>
                           <div className="lg:hidden space-y-3">
@@ -1651,7 +1652,7 @@ export default function BomSection({
           })()}
 
           {/* Labor Section */}
-          <div className="mt-8">
+          {offersLabor && <div className="mt-8">
             <h3 className="text-fp-text font-bold text-base mb-3">Labor</h3>
             <datalist id="labor-roles-list">
               {laborRates.map(r => <option key={r.role} value={r.role} />)}
@@ -1779,7 +1780,7 @@ export default function BomSection({
             </table>
             </div>
             <button onClick={() => setLaborItems(prev => [...prev, { role: '', quantity: '', unit: 'hr', your_cost: '', markup: defaultMarkup, customer_price: 0 }])} className="mt-4 hidden lg:block text-[#C8622A] hover:text-fp-text text-sm transition-colors">+ Add Labor</button>
-          </div>
+          </div>}
 
           {/* Shipping */}
           {canEdit && (

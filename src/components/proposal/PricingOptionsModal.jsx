@@ -1,4 +1,4 @@
-export default function PricingOptionsModal({ proposal, onToggleHideMaterialPrices, onToggleLaborBreakdown, onToggleLumpSumLabor, onToggleShowMsrp, featureMsrp, onToggleShowCompliance, featureComplianceFields, onToggleShowWarranty, hasWarranty, onToggleCoverPage, onToggleDisableAutoUpdates, onToggleDisableFollowupEmails, onClose }) {
+export default function PricingOptionsModal({ proposal, onToggleHideMaterialPrices, onToggleLaborBreakdown, onToggleLumpSumLabor, onToggleShowMsrp, featureMsrp, onToggleShowCompliance, featureComplianceFields, onToggleShowWarranty, hasWarranty, onToggleCoverPage, onToggleDisableAutoUpdates, onToggleDisableFollowupEmails, onClose, offersLabor = true }) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
       <div className="bg-fp-card rounded-2xl p-6 w-full max-w-sm max-h-[90vh] overflow-y-auto">
@@ -15,6 +15,7 @@ export default function PricingOptionsModal({ proposal, onToggleHideMaterialPric
               <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${proposal?.hide_material_prices ? 'left-6' : 'left-1'}`} />
             </button>
           </div>
+          {offersLabor && <>
           <div className="flex items-center justify-between bg-fp-inset rounded-xl px-4 py-3">
             <div>
               <p className="text-fp-text text-sm font-semibold">Hide Labor Breakdown</p>
@@ -35,6 +36,7 @@ export default function PricingOptionsModal({ proposal, onToggleHideMaterialPric
               <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${proposal?.lump_sum_labor ? 'left-6' : 'left-1'}`} />
             </button>
           </div>
+          </>}
           {featureMsrp && (
             <div className="flex items-center justify-between bg-fp-inset rounded-xl px-4 py-3">
               <div>
