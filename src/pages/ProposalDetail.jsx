@@ -2789,41 +2789,48 @@ export default function ProposalDetail({ isAdmin }) {
       await supabase.from('proposal_sections').delete().eq('id', sid)
     }
 
-    // Insert new rows first, then delete old ones — avoids data loss if insert fails
-    const validLines = editLines.filter(l => l.item_name.trim() !== '')
-    const oldLineIds = lineItems.map(l => l.id).filter(Boolean)
+    // Save lines in place: update existing rows, insert new ones, then delete only the removed ones.
+    // Rows keep their ids and every field this editor doesn't manage (renewal/billing/auto-invoice,
+    // PO number/status/received, RFQ links and vendor quote numbers, inventory allocations).
+    const validLines = editLines.filter(l => (l.item_name || '').trim() !== '')
+    const originalIds = new Set(lineItems.map(l => l.id).filter(Boolean))
+    const editorFields = (l, sortIdx) => ({
+      proposal_id: id, item_name: l.item_name, manufacturer: l.manufacturer || null,
+      part_number_sku: l.part_number_sku, quantity: parseFloat(l.quantity) || 0, unit: l.unit, category: l.category,
+      vendor: l.vendor === '__custom__' ? null : l.vendor,
+      your_cost_unit: parseFloat(l.your_cost_unit) || null, markup_percent: parseFloat(l.markup_percent) || null,
+      customer_price_unit: parseFloat(l.customer_price_unit) || null,
+      customer_price_total: (parseFloat(l.customer_price_unit) || 0) * (parseFloat(l.quantity) || 0),
+      msrp_unit: parseFloat(l.msrp_unit) || null,
+      lead_time: l.lead_time || null,
+      country_of_origin: l.country_of_origin || null,
+      berry_compliance: l.berry_compliance || null,
+      pricing_status: l.your_cost_unit ? 'Confirmed' : 'Needs Pricing', recurring: l.recurring || false,
+      org_id: proposal?.org_id || null,
+      section_id: l.section_id ? (sectionIdMap[l.section_id] || l.section_id) : null, // temp section ids → real ids
+      sort_order: sortIdx,
+    })
+    const seen = new Set()
+    const toUpdate = [], toInsert = []
+    validLines.forEach((l, sortIdx) => {
+      // An existing row keeps its id; anything else (new, copied, or a repeat of the same id) is a new row
+      if (l.id && originalIds.has(l.id) && !seen.has(l.id)) { seen.add(l.id); toUpdate.push({ id: l.id, ...editorFields(l, sortIdx) }) }
+      else toInsert.push(editorFields(l, sortIdx))
+    })
 
-    if (validLines.length > 0) {
-      const { error: insertError } = await supabase.from('bom_line_items').insert(
-        validLines.map((l, sortIdx) => {
-          // resolve temp section ids to real ids
-          const resolvedSectionId = l.section_id
-            ? (sectionIdMap[l.section_id] || l.section_id)
-            : null
-          return {
-            proposal_id: id, item_name: l.item_name, manufacturer: l.manufacturer || null,
-            part_number_sku: l.part_number_sku, quantity: parseFloat(l.quantity) || 0, unit: l.unit, category: l.category,
-            vendor: l.vendor === '__custom__' ? null : l.vendor,
-            your_cost_unit: parseFloat(l.your_cost_unit) || null, markup_percent: parseFloat(l.markup_percent) || null,
-            customer_price_unit: parseFloat(l.customer_price_unit) || null,
-            customer_price_total: (parseFloat(l.customer_price_unit) || 0) * (parseFloat(l.quantity) || 0),
-            msrp_unit: parseFloat(l.msrp_unit) || null,
-            lead_time: l.lead_time || null,
-            country_of_origin: l.country_of_origin || null,
-            berry_compliance: l.berry_compliance || null,
-            pricing_status: l.your_cost_unit ? 'Confirmed' : 'Needs Pricing', recurring: l.recurring || false,
-            org_id: proposal?.org_id || null,
-            section_id: resolvedSectionId,
-            sort_order: sortIdx,
-          }
-        })
-      )
-      if (insertError) { alert('Error saving line items'); setSaving(false); return }
+    if (toUpdate.length > 0) {
+      const { error: updateError } = await supabase.from('bom_line_items').upsert(toUpdate, { onConflict: 'id' })
+      if (updateError) { alert('Error saving line items: ' + updateError.message); setSaving(false); return }
+    }
+    if (toInsert.length > 0) {
+      const { error: insertError } = await supabase.from('bom_line_items').insert(toInsert)
+      if (insertError) { alert('Error saving line items: ' + insertError.message); setSaving(false); return }
     }
 
-    // Only delete old rows after new ones are safely inserted
-    if (oldLineIds.length > 0) {
-      await supabase.from('bom_line_items').delete().in('id', oldLineIds)
+    // Only delete rows that were removed, after everything else saved
+    const removedIds = [...originalIds].filter(lid => !seen.has(lid))
+    if (removedIds.length > 0) {
+      await supabase.from('bom_line_items').delete().in('id', removedIds)
     }
 
     const bomCustomer = validLines.reduce((sum, l) => sum + ((parseFloat(l.customer_price_unit) || 0) * (parseFloat(l.quantity) || 0)), 0)
