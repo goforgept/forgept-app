@@ -63,6 +63,21 @@ const SOURCES = {
     const { data } = await supabase.from('change_orders').select('*, jobs(name)').eq('org_id', orgId).eq('status', 'Pending')
     return data || []
   },
+  // Custom widgets: service tickets (mine = assigned to me) and the last year of logged activity
+  tickets: ({ orgId, mine, userId }) => pageAll((f, t) => {
+    let q = supabase.from('service_tickets').select('id, status, priority, created_at, scheduled_date, assigned_tech_id, client_id, duration_hours, clients(company)').eq('org_id', orgId)
+    if (mine) q = q.eq('assigned_tech_id', userId)
+    return q.order('created_at', { ascending: false }).range(f, t)
+  }),
+  activities: async ({ orgId, mine, userId, regionUserIds }) => {
+    const since = new Date(Date.now() - 366 * DAY).toISOString()
+    const rows = await pageAll((f, t) => {
+      let q = supabase.from('activities').select('id, type, user_id, client_id, created_at').eq('org_id', orgId).gte('created_at', since).or('source.is.null,source.neq.system')
+      if (mine) q = q.eq('user_id', userId)
+      return q.order('created_at', { ascending: false }).range(f, t)
+    })
+    return regionUserIds ? rows.filter(a => regionUserIds.has(a.user_id)) : rows
+  },
   // My open tasks and meetings: overdue plus the next two weeks (agenda + "today" summary)
   // Proposal follow-ups from the last 30 days on, for proposals in scope (revisions share a chain)
   followups: async ({ orgId, chainIds }) => {

@@ -4,7 +4,7 @@ import { Component, useRef, useState } from 'react'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, arrayMove, horizontalListSortingStrategy, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { WIDGETS, SIZES } from './registry'
+import { WIDGETS, SIZES, titleOf } from './registry'
 
 export const SPAN = {
   3: 'col-span-12 sm:col-span-6 xl:col-span-3',
@@ -21,7 +21,7 @@ class WidgetBoundary extends Component {
   static getDerivedStateFromError() { return { failed: true } }
   componentDidCatch(e) { console.error('dashboard widget failed:', this.props.type, e) }
   render() {
-    if (this.state.failed) return <div className="h-full bg-fp-card border border-fp-border rounded-2xl p-5 text-fp-muted text-sm">{WIDGETS[this.props.type]?.title || 'This widget'} couldn't load.</div>
+    if (this.state.failed) return <div className="h-full bg-fp-card border border-fp-border rounded-2xl p-5 text-fp-muted text-sm">{this.props.title || 'This widget'} couldn't load.</div>
     return this.props.children
   }
 }
@@ -42,6 +42,7 @@ const GripIcon = () => (
 
 function SortableWidget({ w, gridRef, onResize, onRemove }) {
   const def = WIDGETS[w.type]
+  const title = titleOf(w)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: w.i })
   const [preview, setPreview] = useState(null) // width while resizing
   const width = preview ?? w.w
@@ -74,21 +75,21 @@ function SortableWidget({ w, gridRef, onResize, onRemove }) {
     <div ref={setNodeRef} className={`${SPAN[width] || SPAN[12]} min-w-0 relative`}
       style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 30 : undefined }}>
       <div className={`h-full min-h-[110px] transition-opacity ${isDragging ? 'opacity-30' : ''}`} aria-hidden="true">
-        <div className="h-full pointer-events-none select-none"><WidgetBoundary type={w.type}><Comp /></WidgetBoundary></div>
+        <div className="h-full pointer-events-none select-none"><WidgetBoundary type={w.type} title={title}><Comp widget={w} /></WidgetBoundary></div>
       </div>
 
       {/* Edit chrome: the whole card is the drag handle */}
-      <div ref={setActivatorNodeRef} {...listeners} {...attributes} aria-label={`Move ${def.title}`}
+      <div ref={setActivatorNodeRef} {...listeners} {...attributes} aria-label={`Move ${title}`}
         className="absolute inset-0 rounded-2xl border-2 border-dashed border-fp-brand/60 bg-fp-bg/10 hover:bg-fp-brand/5 cursor-grab active:cursor-grabbing touch-none focus:outline-none focus-visible:ring-2 focus-visible:ring-fp-brand">
         <span className="absolute top-2 left-2 inline-flex items-center gap-1.5 bg-fp-card border border-fp-border text-fp-text text-xs font-semibold rounded-lg pl-1.5 pr-2.5 py-1 shadow">
-          <span className="text-fp-muted"><GripIcon /></span>{def.title}
+          <span className="text-fp-muted"><GripIcon /></span><span className="truncate max-w-[220px]">{title}</span>
           {def.sizes.length > 1 && <span className="text-fp-muted font-normal">· {SIZES[width]}</span>}
         </span>
       </div>
-      <button onClick={() => onRemove(w.i)} onPointerDown={e => e.stopPropagation()} aria-label={`Remove ${def.title}`}
+      <button onClick={() => onRemove(w.i)} onPointerDown={e => e.stopPropagation()} aria-label={`Remove ${title}`}
         className="absolute top-2 right-2 w-7 h-7 grid place-items-center rounded-lg bg-fp-card border border-fp-border text-fp-muted hover:text-red-500 hover:border-red-500/50 shadow">✕</button>
       {def.sizes.length > 1 && (
-        <div onPointerDown={startResize} role="separator" aria-orientation="vertical" aria-label={`Resize ${def.title}`} title="Drag to resize"
+        <div onPointerDown={startResize} role="separator" aria-orientation="vertical" aria-label={`Resize ${title}`} title="Drag to resize"
           className="hidden xl:flex absolute top-0 bottom-0 -right-2 w-4 cursor-ew-resize items-center justify-center group touch-none">
           <span className="w-1.5 h-12 rounded-full bg-fp-brand/70 group-hover:bg-fp-brand shadow" />
         </div>
@@ -111,7 +112,7 @@ export function WidgetGrid({ widgets, editing, onChange }) {
           if (!Comp) return null
           return (
             <div key={w.i} className={`${SPAN[w.w] || SPAN[12]} min-w-0 empty:hidden`}>
-              <WidgetBoundary type={w.type}><Comp /></WidgetBoundary>
+              <WidgetBoundary type={w.type} title={titleOf(w)}><Comp widget={w} /></WidgetBoundary>
             </div>
           )
         })}
@@ -143,7 +144,7 @@ export function WidgetGrid({ widgets, editing, onChange }) {
         {active ? (
           <div className="rounded-2xl border-2 border-fp-brand bg-fp-card shadow-2xl grid place-items-center cursor-grabbing"
             style={{ width: activeSize?.w, height: activeSize?.h || 120 }}>
-            <span className="inline-flex items-center gap-2 text-fp-text text-sm font-semibold"><span className="text-fp-muted"><GripIcon /></span>{WIDGETS[active.type].title}</span>
+            <span className="inline-flex items-center gap-2 text-fp-text text-sm font-semibold"><span className="text-fp-muted"><GripIcon /></span>{titleOf(active)}</span>
           </div>
         ) : null}
       </DragOverlay>

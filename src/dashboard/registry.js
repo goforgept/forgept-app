@@ -7,6 +7,8 @@ import { OpsNumbers, OpsAlerts, ActiveJobs, CostVsBudget, HoursThisWeek, Deadlin
 import { Agenda, ActivityGoals, ProposalList } from './widgets/personal'
 import { VerseOfTheDay } from './widgets/verse'
 import { FollowUps } from './widgets/followups'
+import { CustomWidget } from './custom/CustomWidget'
+import { needsFor, sanitizeCfg, autoTitle, sourceAllowed } from './custom/schema'
 
 export const SIZES = { 3: 'XS', 4: 'S', 6: 'M', 8: 'L', 12: 'Full' }
 
@@ -35,6 +37,8 @@ export const WIDGETS = {
   'active-jobs':    { title: 'Active jobs',          desc: 'Progress on every active job', category: 'Operations', component: ActiveJobs, needs: ['jobs'], w: 6, sizes: [4, 6, 8, 12], when: e => e.canSeeOps },
   'cost-budget':    { title: 'Cost vs budget',       desc: 'Cost against revenue for each active job', category: 'Operations', component: CostVsBudget, needs: ['jobs'], w: 6, sizes: [4, 6, 8, 12], when: e => e.canSeeOps },
   'hours':          { title: 'Hours logged',         desc: 'Hours from tech logs over the last 7 days, by job', category: 'Operations', component: HoursThisWeek, needs: ['jobs', 'techLogs'], w: 6, sizes: [4, 6, 12], when: e => e.canSeeOps },
+  // Built by the person in the widget builder; its settings live on the layout item (w.cfg)
+  'custom':         { title: 'Custom widget',        desc: 'Built with the widget builder', category: 'Custom', component: CustomWidget, needs: [], w: 6, sizes: [3, 4, 6, 8, 12], builder: true },
   'deadlines':      { title: 'Upcoming deadlines',   desc: 'Jobs by end date', category: 'Operations', component: Deadlines, needs: ['jobs'], w: 12, sizes: [6, 8, 12], when: e => e.canSeeOps },
 }
 
@@ -42,9 +46,18 @@ export const CATEGORIES = ['Me', 'Sales', 'Team', 'Money', 'Operations']
 
 export const canUse = (type, env) => !!WIDGETS[type] && (!WIDGETS[type].when || WIDGETS[type].when(env))
 
+/** A custom widget is usable when this person can see its data source (e.g. ops data). */
+export const canUseItem = (w, env) => canUse(w.type, env) && (w.type !== 'custom' || sourceAllowed(sanitizeCfg(w.cfg).source, env))
+
+/** Display name for a layout item (custom widgets are named by their settings). */
+export const titleOf = (w) => w.type === 'custom' ? (w.cfg?.title || autoTitle(sanitizeCfg(w.cfg))) : (WIDGETS[w.type]?.title || 'Widget')
+
 /** Every data source the given tabs need. */
 export function sourcesFor(tabs) {
   const s = new Set()
-  tabs.forEach(t => t.widgets.forEach(w => (WIDGETS[w.type]?.needs || []).forEach(n => s.add(n))))
+  tabs.forEach(t => t.widgets.forEach(w => {
+    ;(WIDGETS[w.type]?.needs || []).forEach(n => s.add(n))
+    if (w.type === 'custom') needsFor(sanitizeCfg(w.cfg)).forEach(n => s.add(n))
+  }))
   return [...s]
 }

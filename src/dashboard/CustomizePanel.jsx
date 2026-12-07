@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { WIDGETS, CATEGORIES, SIZES, canUse } from './registry'
+import { WIDGETS, CATEGORIES, SIZES, canUse, titleOf } from './registry'
+import { WidgetBuilder } from './custom/WidgetBuilder'
 import { PERIODS } from './util'
 import { uid } from './layouts'
 
@@ -9,6 +10,7 @@ import { uid } from './layouts'
  */
 export function CustomizePanel({ layout, activeTab, setActiveTab, env, onChange, onReset, onClose, saveState }) {
   const [adding, setAdding] = useState(false)
+  const [building, setBuilding] = useState(null) // null | { item } (item null = new widget)
   const tab = layout.tabs.find(t => t.id === activeTab) || layout.tabs[0]
   const setTab = (patch) => onChange({ ...layout, tabs: layout.tabs.map(t => t.id === tab.id ? { ...t, ...patch } : t) })
   const setWidgets = (widgets) => setTab({ widgets })
@@ -85,6 +87,17 @@ export function CustomizePanel({ layout, activeTab, setActiveTab, env, onChange,
 
             {adding && (
               <div className="flex flex-col gap-3 bg-fp-inset rounded-xl p-3">
+                <div className="flex flex-col gap-1">
+                  <p className="text-fp-muted text-[11px] font-semibold uppercase tracking-[0.06em]">Your own</p>
+                  <div className="flex items-start gap-3 py-1.5">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-fp-text text-sm font-medium">Build a widget</p>
+                      <p className="text-fp-muted text-xs leading-snug">Pick the data, how to count it, a chart type and colors</p>
+                    </div>
+                    <button onClick={() => setBuilding({ item: null })}
+                      className="text-xs font-semibold text-white bg-fp-brand hover:opacity-90 rounded-md px-2 py-0.5 whitespace-nowrap">Build</button>
+                  </div>
+                </div>
                 {library.map(g => (
                   <div key={g.cat} className="flex flex-col gap-1">
                     <p className="text-fp-muted text-[11px] font-semibold uppercase tracking-[0.06em]">{g.cat}</p>
@@ -108,11 +121,12 @@ export function CustomizePanel({ layout, activeTab, setActiveTab, env, onChange,
             {tab.widgets.length === 0 && <p className="text-fp-muted text-sm">No widgets yet. Add some from the library.</p>}
             <ol className="flex flex-col gap-1.5">
               {tab.widgets.map((w, idx) => {
-                const d = WIDGETS[w.type]
+                const d = { ...WIDGETS[w.type], title: titleOf(w) }
                 return (
                   <li key={w.i} className="bg-fp-inset rounded-xl px-3 py-2.5 flex flex-col gap-2">
                     <div className="flex items-center gap-2">
                       <span className="flex-1 text-fp-text text-sm font-medium truncate">{d.title}</span>
+                      {w.type === 'custom' && <button onClick={() => setBuilding({ item: w })} className="text-fp-brand text-xs font-semibold px-1">Edit</button>}
                       <button onClick={() => move(idx, -1)} disabled={idx === 0} aria-label={`Move ${d.title} up`} className="text-fp-muted hover:text-fp-text disabled:opacity-25 px-1">↑</button>
                       <button onClick={() => move(idx, 1)} disabled={idx === tab.widgets.length - 1} aria-label={`Move ${d.title} down`} className="text-fp-muted hover:text-fp-text disabled:opacity-25 px-1">↓</button>
                       <button onClick={() => setWidgets(tab.widgets.filter(x => x.i !== w.i))} aria-label={`Remove ${d.title}`} className="text-fp-muted hover:text-red-500 px-1">✕</button>
@@ -131,6 +145,16 @@ export function CustomizePanel({ layout, activeTab, setActiveTab, env, onChange,
             </ol>
           </section>
         </div>
+
+        {building && (
+          <WidgetBuilder env={env} initial={building.item?.cfg || null}
+            onCancel={() => setBuilding(null)}
+            onSave={(cfg) => {
+              if (building.item) setWidgets(tab.widgets.map(x => x.i === building.item.i ? { ...x, cfg } : x))
+              else setWidgets([...tab.widgets, { i: uid(), type: 'custom', w: cfg.display === 'number' ? 3 : 6, cfg }])
+              setBuilding(null)
+            }} />
+        )}
 
         <div className="px-5 py-4 border-t border-fp-border">
           <button onClick={onReset} className="w-full border border-fp-border text-fp-muted hover:text-fp-text rounded-lg px-4 py-2 text-sm">Reset to the default layout</button>

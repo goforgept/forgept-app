@@ -1,7 +1,8 @@
 // Dashboard layouts: tabs of widgets. Saved per person in profiles.dashboard_layout as
 // { rep: Layout, team: Layout }, Layout = { v: 1, period, tabs: [{ id, name, widgets: [{ i, type, w }] }] }.
 // Role defaults live here; later an admin can save org-wide defaults per role on top of these.
-import { WIDGETS, canUse } from './registry'
+import { WIDGETS, canUseItem } from './registry'
+import { sanitizeCfg } from './custom/schema'
 
 export const uid = () => Math.random().toString(36).slice(2, 9)
 const W = (type, w) => ({ i: uid(), type, w: w ?? WIDGETS[type].w })
@@ -47,9 +48,10 @@ export function normalize(layout, env) {
   const tabs = (layout?.tabs || []).map(t => ({
     id: t.id || uid(),
     name: (t.name || 'Dashboard').slice(0, 40),
-    widgets: (t.widgets || []).filter(w => canUse(w.type, env)).map(w => {
+    widgets: (t.widgets || []).filter(w => canUseItem(w, env)).slice(0, 40).map(w => {
       const def = WIDGETS[w.type]
-      return { i: w.i || uid(), type: w.type, w: def.sizes.includes(w.w) ? w.w : def.w }
+      const item = { i: w.i || uid(), type: w.type, w: def.sizes.includes(w.w) ? w.w : def.w }
+      return w.type === 'custom' ? { ...item, cfg: sanitizeCfg(w.cfg) } : item
     }),
   }))
   return { v: 1, period: layout?.period || 'all', tabs: tabs.length ? tabs : [{ id: uid(), name: 'Dashboard', widgets: [] }] }

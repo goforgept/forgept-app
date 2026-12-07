@@ -97,7 +97,10 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
   }
 
   // ── Data ──
-  const needs = useMemo(() => layout ? [...sourcesFor(layout.tabs), 'tasks', 'goals'] : [], [layout])
+  // Sources the widget builder asked for while previewing (e.g. service tickets)
+  const [extraNeeds, setExtraNeeds] = useState([])
+  const requestSources = useCallback((keys) => setExtraNeeds(prev => keys.every(k => prev.includes(k)) ? prev : [...new Set([...prev, ...keys])]), [])
+  const needs = useMemo(() => layout ? [...new Set([...sourcesFor(layout.tabs), ...extraNeeds, 'tasks', 'goals'])] : [], [layout, extraNeeds])
   const { data, loading, patchProposal } = useDashboardData({ profile, scope, needs: layout ? needs : [], regionScoped })
 
   const period = layout?.period || 'all'
@@ -133,7 +136,7 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
     const dateRange = ['mtd', 'qtd', 'ytd'].includes(period) ? `&dateRange=${period}` : ''
     return {
       data, loading, scope, isTeam, period, periodShort: PERIOD_SHORT[period], profile, split, orgType,
-      canSetTargets, go: navigate, patchProposal,
+      canSetTargets, go: navigate, patchProposal, requestSources,
       proposalsUrl: (status) => `/proposals?status=${status}${dateRange}`,
       periodTarget, monthTargets,
       personMonthTarget: (pid, metric) => monthTarget(gIdx, pid, metric, y, m),
@@ -144,7 +147,7 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
         if (!error) patchProposal(id, { status: 'Sent', sent_at })
       },
     }
-  }, [data, loading, scope, period, profile, orgType, canSetTargets, navigate, patchProposal])
+  }, [data, loading, scope, period, profile, orgType, canSetTargets, navigate, patchProposal, requestSources])
 
   const tab = layout?.tabs.find(t => t.id === activeTab) || layout?.tabs[0]
   const firstName = (profile?.full_name || '').trim().split(/\s+/)[0]
@@ -213,8 +216,10 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
       </main>
 
       {showCustomize && layout && (
-        <CustomizePanel layout={layout} activeTab={tab?.id} setActiveTab={setActiveTab} env={env}
-          onChange={updateLayout} onReset={resetLayout} onClose={() => setShowCustomize(false)} saveState={saveState} />
+        <DashContext.Provider value={ctx}>
+          <CustomizePanel layout={layout} activeTab={tab?.id} setActiveTab={setActiveTab} env={env}
+            onChange={updateLayout} onReset={resetLayout} onClose={() => setShowCustomize(false)} saveState={saveState} />
+        </DashContext.Provider>
       )}
     </div>
   )
