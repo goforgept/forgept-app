@@ -4,7 +4,8 @@ import { Component, useRef, useState } from 'react'
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, TouchSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, arrayMove, horizontalListSortingStrategy, rectSortingStrategy, sortableKeyboardCoordinates, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { WIDGETS, SIZES, titleOf } from './registry'
+import { WIDGETS, SIZES, titleOf, isAdjustable } from './registry'
+import { DashContext, ItemContext, useDash } from './context'
 
 export const SPAN = {
   3: 'col-span-12 sm:col-span-6 xl:col-span-3',
@@ -26,6 +27,16 @@ class WidgetBoundary extends Component {
   }
 }
 
+/** Renders a widget with its own adjustments: its name, and its own time range if it has one. */
+function Scoped({ w }) {
+  const ctx = useDash()
+  const def = WIDGETS[w.type]
+  const Comp = def.component
+  const own = def.period && w.opts?.period && ctx?.forPeriod ? ctx.forPeriod(w.opts.period) : null
+  const body = <ItemContext.Provider value={w}><Comp widget={w} /></ItemContext.Provider>
+  return own ? <DashContext.Provider value={own}>{body}</DashContext.Provider> : body
+}
+
 function useDragSensors() {
   return useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -40,7 +51,7 @@ const GripIcon = () => (
   </svg>
 )
 
-function SortableWidget({ w, gridRef, onResize, onRemove }) {
+function SortableWidget({ w, gridRef, onResize, onRemove, onEdit }) {
   const def = WIDGETS[w.type]
   const title = titleOf(w)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: w.i })
@@ -69,13 +80,11 @@ function SortableWidget({ w, gridRef, onResize, onRemove }) {
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
-  const Comp = def.component
-
   return (
     <div ref={setNodeRef} className={`${SPAN[width] || SPAN[12]} min-w-0 relative`}
       style={{ transform: CSS.Translate.toString(transform), transition, zIndex: isDragging ? 30 : undefined }}>
       <div className={`h-full min-h-[110px] transition-opacity ${isDragging ? 'opacity-30' : ''}`} aria-hidden="true">
-        <div className="h-full pointer-events-none select-none"><WidgetBoundary type={w.type} title={title}><Comp widget={w} /></WidgetBoundary></div>
+        <div className="h-full pointer-events-none select-none"><WidgetBoundary type={w.type} title={title}><Scoped w={w} /></WidgetBoundary></div>
       </div>
 
       {/* Edit chrome: the whole card is the drag handle */}
@@ -86,8 +95,17 @@ function SortableWidget({ w, gridRef, onResize, onRemove }) {
           {def.sizes.length > 1 && <span className="text-fp-muted font-normal">· {SIZES[width]}</span>}
         </span>
       </div>
-      <button onClick={() => onRemove(w.i)} onPointerDown={e => e.stopPropagation()} aria-label={`Remove ${title}`}
-        className="absolute top-2 right-2 w-7 h-7 grid place-items-center rounded-lg bg-fp-card border border-fp-border text-fp-muted hover:text-red-500 hover:border-red-500/50 shadow">✕</button>
+      <div className="absolute top-2 right-2 flex gap-1.5">
+        {isAdjustable(w.type) && (
+          <button onClick={() => onEdit(w)} onPointerDown={e => e.stopPropagation()} aria-label={`Adjust ${title}`}
+            className="h-9 md:h-7 px-2.5 inline-flex items-center gap-1 rounded-lg bg-fp-card border border-fp-border text-fp-text text-xs font-semibold hover:border-fp-brand hover:text-fp-brand shadow">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+            Adjust
+          </button>
+        )}
+        <button onClick={() => onRemove(w.i)} onPointerDown={e => e.stopPropagation()} aria-label={`Remove ${title}`}
+          className="w-9 h-9 md:w-7 md:h-7 grid place-items-center rounded-lg bg-fp-card border border-fp-border text-fp-muted hover:text-red-500 hover:border-red-500/50 shadow">✕</button>
+      </div>
       {def.sizes.length > 1 && (
         <div onPointerDown={startResize} role="separator" aria-orientation="vertical" aria-label={`Resize ${title}`} title="Drag to resize"
           className="hidden xl:flex absolute top-0 bottom-0 -right-2 w-4 cursor-ew-resize items-center justify-center group touch-none">
@@ -98,7 +116,7 @@ function SortableWidget({ w, gridRef, onResize, onRemove }) {
   )
 }
 
-export function WidgetGrid({ widgets, editing, onChange }) {
+export function WidgetGrid({ widgets, editing, onChange, onEdit, onAdd }) {
   const gridRef = useRef(null)
   const sensors = useDragSensors()
   const [activeId, setActiveId] = useState(null)
@@ -107,15 +125,11 @@ export function WidgetGrid({ widgets, editing, onChange }) {
   if (!editing) {
     return (
       <div className="grid grid-cols-12 gap-4 items-stretch">
-        {widgets.map(w => {
-          const Comp = WIDGETS[w.type]?.component
-          if (!Comp) return null
-          return (
-            <div key={w.i} className={`${SPAN[w.w] || SPAN[12]} min-w-0 empty:hidden`}>
-              <WidgetBoundary type={w.type} title={titleOf(w)}><Comp widget={w} /></WidgetBoundary>
-            </div>
-          )
-        })}
+        {widgets.filter(w => WIDGETS[w.type]).map(w => (
+          <div key={w.i} className={`${SPAN[w.w] || SPAN[12]} min-w-0 empty:hidden`}>
+            <WidgetBoundary type={w.type} title={titleOf(w)}><Scoped w={w} /></WidgetBoundary>
+          </div>
+        ))}
       </div>
     )
   }
@@ -136,8 +150,13 @@ export function WidgetGrid({ widgets, editing, onChange }) {
           {widgets.filter(w => WIDGETS[w.type]).map(w => (
             <SortableWidget key={w.i} w={w} gridRef={gridRef}
               onResize={(id, size) => onChange(widgets.map(x => x.i === id ? { ...x, w: size } : x))}
-              onRemove={(id) => onChange(widgets.filter(x => x.i !== id))} />
+              onRemove={(id) => onChange(widgets.filter(x => x.i !== id))} onEdit={onEdit} />
           ))}
+          <button type="button" onClick={onAdd}
+            className="col-span-12 md:col-span-6 xl:col-span-4 min-h-[110px] rounded-2xl border-2 border-dashed border-fp-border hover:border-fp-brand text-fp-muted hover:text-fp-brand flex flex-col items-center justify-center gap-1 transition-colors">
+            <span className="text-2xl leading-none" aria-hidden="true">+</span>
+            <span className="text-sm font-semibold">Add widget</span>
+          </button>
         </div>
       </SortableContext>
       <DragOverlay dropAnimation={{ duration: 180 }}>

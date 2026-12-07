@@ -1,7 +1,8 @@
 // Dashboard layouts: tabs of widgets. Saved per person in profiles.dashboard_layout as
-// { rep: Layout, team: Layout }, Layout = { v: 1, period, tabs: [{ id, name, widgets: [{ i, type, w }] }] }.
+// { rep: Layout, team: Layout }, Layout = { v: 1, period, tabs: [{ id, name, widgets: [{ i, type, w, cfg?, opts? }] }] }.
+// cfg: a built widget's settings. opts: { title?, period? } adjustments to a built-in widget.
 // Role defaults live here; later an admin can save org-wide defaults per role on top of these.
-import { WIDGETS, canUseItem } from './registry'
+import { WIDGETS, canUseItem, sanitizeOpts } from './registry'
 import { sanitizeCfg } from './custom/schema'
 
 export const uid = () => Math.random().toString(36).slice(2, 9)
@@ -51,7 +52,9 @@ export function normalize(layout, env) {
     widgets: (t.widgets || []).filter(w => canUseItem(w, env)).slice(0, 40).map(w => {
       const def = WIDGETS[w.type]
       const item = { i: w.i || uid(), type: w.type, w: def.sizes.includes(w.w) ? w.w : def.w }
-      return w.type === 'custom' ? { ...item, cfg: sanitizeCfg(w.cfg) } : item
+      if (w.type === 'custom') return { ...item, cfg: sanitizeCfg(w.cfg) }
+      const opts = sanitizeOpts(w.type, w.opts)
+      return opts ? { ...item, opts } : item
     }),
   }))
   return { v: 1, period: layout?.period || 'all', tabs: tabs.length ? tabs : [{ id: uid(), name: 'Dashboard', widgets: [] }] }

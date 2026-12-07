@@ -1,8 +1,10 @@
 // Building blocks every widget uses: card frame, rings, donuts, empty states.
 import { useState } from 'react'
+import { useItem } from './context'
 
 /** Standard widget frame. `action` is a { label, onClick } link in the header. */
-export function Card({ title, sub, action, right, children, className = '', tone }) {
+export function Card({ title: baseTitle, sub, action, right, children, className = '', tone }) {
+  const title = useItem()?.opts?.title || baseTitle // a name the person gave this widget
   const border = tone === 'warn' ? 'border-amber-500/40' : tone === 'bad' ? 'border-red-500/40' : 'border-fp-border'
   return (
     <section className={`h-full bg-fp-card border ${border} rounded-2xl p-5 flex flex-col gap-4 min-w-0 ${className}`}>

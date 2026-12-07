@@ -11,6 +11,7 @@ import { WIDGETS, sourcesFor } from './registry'
 import { defaultLayout, normalize, fromLegacy } from './layouts'
 import { Greeting, TodayStrip } from './Greeting'
 import { CustomizePanel } from './CustomizePanel'
+import { WidgetEditor } from './custom/WidgetEditor'
 import { Skeleton } from './ui'
 import { WidgetGrid, TabBar } from './EditableGrid'
 import { PERIODS, PERIOD_SHORT, normalizePeriod, splitByPeriod } from './util'
@@ -33,7 +34,8 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
   const [allSaved, setAllSaved] = useState({})
   const [hasLayoutColumn, setHasLayoutColumn] = useState(true)
   const [activeTab, setActiveTabState] = useState(null)
-  const [showCustomize, setShowCustomize] = useState(false)
+  const [showCustomize, setShowCustomize] = useState(false) // false | 'tabs' | 'add'
+  const [editItem, setEditItem] = useState(null) // layout item being adjusted from the grid
   const [editing, setEditing] = useState(false)
   const [saveState, setSaveState] = useState('idle')
   const saveTimer = useRef(null)
@@ -106,8 +108,8 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
   const period = layout?.period || 'all'
   const setPeriod = (p) => updateLayout({ ...layout, period: p })
 
-  // ── Derived values every widget can use ──
-  const ctx = useMemo(() => {
+  // ── Derived values every widget can use (built per period; a widget can have its own) ──
+  const makeCtx = useCallback((period) => {
     const proposals = data.proposals || []
     const split = splitByPeriod(proposals, period)
     const gIdx = indexGoals(data.goals || [])
@@ -147,9 +149,19 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
         if (!error) patchProposal(id, { status: 'Sent', sent_at })
       },
     }
-  }, [data, loading, scope, period, profile, orgType, canSetTargets, navigate, patchProposal, requestSources])
+  }, [data, loading, scope, profile, orgType, canSetTargets, navigate, patchProposal, requestSources])
+
+  const ctx = useMemo(() => {
+    const cache = new Map()
+    const forPeriod = (p) => {
+      if (!cache.has(p)) cache.set(p, { ...makeCtx(p), forPeriod })
+      return cache.get(p)
+    }
+    return forPeriod(period)
+  }, [makeCtx, period])
 
   const tab = layout?.tabs.find(t => t.id === activeTab) || layout?.tabs[0]
+  const setTabWidgets = (widgets) => updateLayout({ ...layout, tabs: layout.tabs.map(t => t.id === tab.id ? { ...t, widgets } : t) })
   const firstName = (profile?.full_name || '').trim().split(/\s+/)[0]
 
   return (
@@ -182,8 +194,8 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
               <div className="sticky top-0 z-20 -mx-4 md:-mx-6 px-4 md:px-6 py-3 bg-fp-bg/95 backdrop-blur border-b border-fp-border flex flex-wrap items-center gap-3">
                 <p className="flex-1 min-w-[220px] text-fp-text text-sm"><strong className="font-semibold">Editing layout.</strong> <span className="text-fp-muted">Drag cards or tabs to move them. Drag a card's right edge to resize it.</span></p>
                 <span className="text-fp-muted text-xs">{saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Saved on this device only' : ''}</span>
-                <button onClick={() => setShowCustomize(true)} className="h-9 px-3 rounded-lg border border-fp-border text-fp-text text-sm font-semibold hover:bg-fp-hover">+ Add widgets</button>
-                <button onClick={() => setShowCustomize(true)} className="h-9 px-3 rounded-lg border border-fp-border text-fp-text text-sm font-semibold hover:bg-fp-hover">Tabs &amp; period</button>
+                <button onClick={() => setShowCustomize('add')} className="h-9 px-3 rounded-lg bg-fp-brand/10 border border-fp-brand/50 text-fp-brand text-sm font-semibold hover:bg-fp-brand hover:text-white">+ Add widgets</button>
+                <button onClick={() => setShowCustomize('tabs')} className="h-9 px-3 rounded-lg border border-fp-border text-fp-text text-sm font-semibold hover:bg-fp-hover">Tabs &amp; period</button>
                 <button onClick={() => setEditing(false)} className="h-9 px-4 rounded-lg bg-fp-brand text-white text-sm font-semibold hover:opacity-90">Done</button>
               </div>
             )}
@@ -205,11 +217,11 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
               <div className="bg-fp-card border border-dashed border-fp-border rounded-2xl p-10 text-center">
                 <p className="text-fp-text font-semibold">This tab is empty</p>
                 <p className="text-fp-muted text-sm mt-1">Add widgets from the library to build it out.</p>
-                <button onClick={() => setShowCustomize(true)} className="mt-4 h-9 px-4 rounded-lg bg-fp-brand text-white text-sm font-semibold">Add widgets</button>
+                <button onClick={() => setShowCustomize('add')} className="mt-4 h-9 px-4 rounded-lg bg-fp-brand text-white text-sm font-semibold">Add widgets</button>
               </div>
             ) : (
               <WidgetGrid widgets={tab.widgets} editing={editing}
-                onChange={(widgets) => updateLayout({ ...layout, tabs: layout.tabs.map(t => t.id === tab.id ? { ...t, widgets } : t) })} />
+                onChange={setTabWidgets} onEdit={setEditItem} onAdd={() => setShowCustomize('add')} />
             )}
           </div>
         </DashContext.Provider>
@@ -217,8 +229,15 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
 
       {showCustomize && layout && (
         <DashContext.Provider value={ctx}>
-          <CustomizePanel layout={layout} activeTab={tab?.id} setActiveTab={setActiveTab} env={env}
+          <CustomizePanel layout={layout} activeTab={tab?.id} setActiveTab={setActiveTab} env={env} openLibrary={showCustomize === 'add'}
             onChange={updateLayout} onReset={resetLayout} onClose={() => setShowCustomize(false)} saveState={saveState} />
+        </DashContext.Provider>
+      )}
+
+      {editItem && layout && (
+        <DashContext.Provider value={ctx}>
+          <WidgetEditor item={editItem} env={env} onCancel={() => setEditItem(null)}
+            onSave={(next) => { setTabWidgets(tab.widgets.map(x => x.i === next.i ? next : x)); setEditItem(null) }} />
         </DashContext.Provider>
       )}
     </div>
