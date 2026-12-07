@@ -110,7 +110,8 @@ export default function DashboardPage({ profile, dashKey, scope, role, sidebarPr
     const gIdx = indexGoals(data.goals || [])
     const now = new Date(), y = now.getFullYear(), m = now.getMonth()
     const isTeam = scope === 'team'
-    const people = (data.profiles || []).map(p => p.id)
+    // Deactivated people's targets don't count toward the team's
+    const people = (data.profiles || []).filter(p => !p.deactivated_at).map(p => p.id)
 
     // Company target if one is set, else the sum of the people in view
     const sumOrCompany = (fn) => {

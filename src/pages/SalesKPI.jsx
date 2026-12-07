@@ -66,6 +66,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
   const [activities, setActivities] = useState([])
   const [meetings, setMeetings] = useState([])
   const [proposals, setProposals] = useState([])
+  const [wonDeals, setWonDeals] = useState([])
   const [targets, setTargets] = useState([]) // rep_kpi_targets rows
   const [loading, setLoading] = useState(true)
 
@@ -103,12 +104,17 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
       { data: actData },
       { data: mtgData },
       { data: propData },
+      { data: wonData },
       goalRows,
     ] = await Promise.all([
-      supabase.from('profiles').select('id, full_name, org_role, role').eq('org_id', orgId).order('full_name'),
-      supabase.from('activities').select('user_id, type, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).not('source', 'eq', 'system'),
+      supabase.from('profiles').select('id, full_name, org_role, role, deactivated_at').eq('org_id', orgId).order('full_name'),
+      // Hand-logged activities have no source; `not source = 'system'` would silently drop them (NULL)
+      supabase.from('activities').select('user_id, type, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).or('source.is.null,source.neq.system'),
       supabase.from('tasks').select('assigned_to, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).not('meeting_type', 'is', null),
-      supabase.from('proposals').select('user_id, status, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end),
+      // New proposals created in the period (a revision isn't a new proposal)
+      supabase.from('proposals').select('user_id, created_at').eq('org_id', orgId).is('original_proposal_id', null).gte('created_at', start).lt('created_at', end),
+      // Deals closed won in the period, same rule as the dashboard (won date = updated_at)
+      supabase.from('proposals').select('user_id').eq('org_id', orgId).eq('status', 'Won').eq('is_current_revision', true).gte('updated_at', start).lt('updated_at', end),
       fetchGoals(orgId),
     ])
 
@@ -116,6 +122,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
     setActivities(actData || [])
     setMeetings(mtgData || [])
     setProposals(propData || [])
+    setWonDeals(wonData || [])
     // Activity goals live in Goals & Targets: each rep's override, else the default for everyone
     const gIdx = indexGoals(goalRows || [])
     const gp = period === 'weekly' ? 'week' : 'month'
@@ -141,13 +148,10 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
       if (!map[m.assigned_to]) return
       map[m.assigned_to].meetings++
     })
-    proposals.forEach(p => {
-      if (!map[p.user_id]) return
-      map[p.user_id].proposals++
-      if (p.status === 'Won') map[p.user_id].deals_won++
-    })
+    proposals.forEach(p => { if (map[p.user_id]) map[p.user_id].proposals++ })
+    wonDeals.forEach(p => { if (map[p.user_id]) map[p.user_id].deals_won++ })
     return map
-  }, [reps, activities, meetings, proposals])
+  }, [reps, activities, meetings, proposals, wonDeals])
 
   // Target lookup helper
   const getTarget = (repId, metric) => {
@@ -181,7 +185,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
 
   // Only show non-tech reps (admins, managers, reps)
   const salesReps = useMemo(() =>
-    (reps || []).filter(r => !['technician', 'tech'].includes(r.org_role || r.role)),
+    (reps || []).filter(r => !r.deactivated_at && !['technician', 'tech'].includes(r.org_role || r.role)),
   [reps])
 
   const isMyView = !canManage
@@ -235,9 +239,10 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
         .select('id, proposal_name, proposal_value, status, created_at, company, client_id')
         .eq('org_id', orgId)
         .eq('user_id', rep.id)
-        .gte('created_at', start).lt('created_at', end)
-        .order('created_at', { ascending: false })
-      if (metricKey === 'deals_won') q = q.eq('status', 'Won')
+      // Match the counts: new proposals by created date, won deals by the date they closed
+      q = metricKey === 'deals_won'
+        ? q.eq('status', 'Won').eq('is_current_revision', true).gte('updated_at', start).lt('updated_at', end).order('updated_at', { ascending: false })
+        : q.is('original_proposal_id', null).gte('created_at', start).lt('created_at', end).order('created_at', { ascending: false })
       const { data } = await q
       setDrilldownData(data || [])
     }

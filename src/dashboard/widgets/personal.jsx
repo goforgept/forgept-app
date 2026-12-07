@@ -104,19 +104,19 @@ export function ActivityGoals() {
     const s = start.toISOString(), e = end.toISOString()
     setActuals(null)
     Promise.all([
-      supabase.from('activities').select('type').eq('org_id', orgId).eq('user_id', userId).gte('created_at', s).lt('created_at', e).not('source', 'eq', 'system').limit(5000),
+      supabase.from('activities').select('type').eq('org_id', orgId).eq('user_id', userId).gte('created_at', s).lt('created_at', e).or('source.is.null,source.neq.system').limit(5000),
       supabase.from('tasks').select('id').eq('org_id', orgId).eq('assigned_to', userId).gte('created_at', s).lt('created_at', e).not('meeting_type', 'is', null),
-      supabase.from('proposals').select('status').eq('org_id', orgId).eq('user_id', userId).gte('created_at', s).lt('created_at', e),
-    ]).then(([{ data: acts }, { data: mtgs }, { data: props }]) => {
+      supabase.from('proposals').select('id').eq('org_id', orgId).eq('user_id', userId).is('original_proposal_id', null).gte('created_at', s).lt('created_at', e),
+      supabase.from('proposals').select('id').eq('org_id', orgId).eq('user_id', userId).eq('status', 'Won').eq('is_current_revision', true).gte('updated_at', s).lt('updated_at', e),
+    ]).then(([{ data: acts }, { data: mtgs }, { data: props }, { data: won }]) => {
       if (cancelled) return
-      const a = { calls: 0, emails: 0, meetings: (mtgs || []).length, notes: 0, proposals: (props || []).length, deals_won: 0 }
+      const a = { calls: 0, emails: 0, meetings: (mtgs || []).length, notes: 0, proposals: (props || []).length, deals_won: (won || []).length }
       ;(acts || []).forEach(x => {
         if (x.type === 'call') a.calls++
         else if (x.type === 'email') a.emails++
         else if (x.type === 'meeting') a.meetings++
         else if (x.type === 'note') a.notes++
       })
-      ;(props || []).forEach(p => { if (p.status === 'Won') a.deals_won++ })
       setActuals(a)
     })
     return () => { cancelled = true }

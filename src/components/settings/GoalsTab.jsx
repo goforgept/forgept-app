@@ -46,11 +46,11 @@ export default function GoalsTab({ focusProfileId = null }) {
     setLoading(true)
     const [goalRows, { data: profs }] = await Promise.all([
       fetchGoals(orgId),
-      supabase.from('profiles').select('id, full_name, email, role, org_role, region_id, is_superadmin, org_roles(base_role)').eq('org_id', orgId).order('full_name'),
+      supabase.from('profiles').select('id, full_name, email, role, org_role, region_id, is_superadmin, deactivated_at, org_roles(base_role)').eq('org_id', orgId).order('full_name'),
     ])
     const regionScoped = !isAdmin && isSalesManager && profile?.region_id && profile?.organizations?.feature_regions
     setPeople((profs || [])
-      .filter(p => !p.is_superadmin)
+      .filter(p => !p.is_superadmin && !p.deactivated_at)
       .filter(p => !regionScoped || p.region_id === profile.region_id)
       .map(p => ({ ...p, isTech: [p.role, p.org_role, p.org_roles?.base_role].includes('technician') })))
     setRows(goalRows)

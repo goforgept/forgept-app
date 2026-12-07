@@ -31,7 +31,7 @@ async function inChunks(ids, build) {
 // `proposalIds` is the set of proposals in scope, used to scope money and line items.
 const SOURCES = {
   profiles: async ({ orgId }) => {
-    const { data } = await supabase.from('profiles').select('id, full_name, email, region_id, role, org_role').eq('org_id', orgId)
+    const { data } = await supabase.from('profiles').select('id, full_name, email, region_id, role, org_role, deactivated_at').eq('org_id', orgId)
     return data || []
   },
   goals: ({ orgId }) => fetchGoals(orgId),

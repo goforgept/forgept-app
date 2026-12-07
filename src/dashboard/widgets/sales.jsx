@@ -227,23 +227,26 @@ export function NeedsAttention() {
 }
 
 // ── Rep leaderboard ──────────────────────────────────────────────────────────
+const FORMER = 'Former team members'
 export function Leaderboard() {
-  const { split, periodShort, go } = useDash()
+  const { split, data, periodShort, go } = useDash()
   const reps = useMemo(() => {
+    // Deactivated people's deals still count; they're grouped as one "Former team members" row
+    const gone = new Set((data.profiles || []).filter(p => p.deactivated_at).map(p => p.id))
     const m = new Map()
-    const get = (p) => { const k = p.rep_name || 'Unknown'; if (!m.has(k)) m.set(k, { name: k, pipeline: 0, won: 0, count: 0, margins: [] }); return m.get(k) }
+    const get = (p) => { const k = gone.has(p.user_id) ? FORMER : (p.rep_name || 'Unknown'); if (!m.has(k)) m.set(k, { name: k, pipeline: 0, won: 0, count: 0, margins: [] }); return m.get(k) }
     split.inPeriod.forEach(p => { const r = get(p); r.count++; if (isOpen(p)) r.pipeline += pval(p); if (p.total_gross_margin_percent) r.margins.push(p.total_gross_margin_percent) })
     split.won.forEach(p => { get(p).won += pval(p) })
     return [...m.values()].map(r => ({ ...r, margin: r.margins.length ? r.margins.reduce((a, b) => a + b, 0) / r.margins.length : null }))
-      .sort((a, b) => b.won - a.won || b.pipeline - a.pipeline)
-  }, [split])
+      .sort((a, b) => (a.name === FORMER) - (b.name === FORMER) || b.won - a.won || b.pipeline - a.pipeline)
+  }, [split, data.profiles])
   const totalWon = reps.reduce((s, r) => s + r.won, 0)
   // Top 6 reps get their own slice; everyone else is grouped so the donut stays readable
   const segs = reps.filter(r => r.won > 0).slice(0, 6).map((r, i) => ({ key: r.name, label: r.name, value: r.won, color: SERIES[i % SERIES.length] }))
   const rest = reps.filter(r => r.won > 0).slice(6).reduce((s, r) => s + r.won, 0)
   if (rest > 0) segs.push({ key: '__rest', label: 'Everyone else', value: rest, color: C.slate })
   const colorOf = new Map(segs.map(s => [s.key, s.color]))
-  const openRep = (name) => go(`/proposals?rep=${encodeURIComponent(name)}`)
+  const openRep = (name) => name !== FORMER && go(`/proposals?rep=${encodeURIComponent(name)}`)
   return (
     <Card title="Rep leaderboard" sub={`Ranked by won revenue${periodShort ? ` · ${periodShort}` : ''}`}>
       {reps.length === 0 ? <Empty>No proposals in this period yet.</Empty> : (
@@ -257,7 +260,7 @@ export function Leaderboard() {
             {reps.map((r, i) => (
               <button key={r.name} onClick={() => openRep(r.name)}
                 className="w-full grid grid-cols-[20px_10px_minmax(0,1fr)_auto] gap-3 items-center text-left py-2 border-t border-fp-border/60 first:border-t-0 hover:bg-fp-hover/50 rounded-md px-1 -mx-1">
-                <span className={`text-xs font-bold tabular-nums ${i < 3 ? 'text-fp-brand' : 'text-fp-muted'}`}>{i + 1}</span>
+                <span className={`text-xs font-bold tabular-nums ${i < 3 ? 'text-fp-brand' : 'text-fp-muted'}`}>{r.name === FORMER ? '' : i + 1}</span>
                 <span className="w-2.5 h-2.5 rounded-full" style={{ background: colorOf.get(r.name) || (r.won > 0 ? C.slate : 'var(--fp-inset)') }} />
                 <span className="min-w-0">
                   <span className="block text-fp-text text-sm font-medium truncate">{r.name}</span>
@@ -280,7 +283,7 @@ export function Leaderboard() {
 export function RepTargets() {
   const { data, personMonthTarget, canSetTargets, go } = useDash()
   const now = new Date(), start = new Date(now.getFullYear(), now.getMonth(), 1)
-  const rows = (data.profiles || []).map(pr => {
+  const rows = (data.profiles || []).filter(pr => !pr.deactivated_at).map(pr => {
     const won = (data.proposals || []).filter(p => p.status === 'Won' && p.user_id === pr.id && new Date(p.updated_at || p.created_at) >= start)
     const wonVal = won.reduce((s, p) => s + pval(p), 0)
     const target = personMonthTarget(pr.id, 'revenue_won'), dealsTarget = personMonthTarget(pr.id, 'deals_won')
