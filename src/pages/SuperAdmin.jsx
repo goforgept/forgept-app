@@ -547,9 +547,15 @@ export default function SuperAdmin() {
       const { data, error } = await supabase.functions.invoke('approve-request', {
         body: { requestId: request.id, fullName: request.full_name, email: request.email, companyName: request.company_name, sa_password: getSaPassword() }
       })
-      if (error) alert('Error approving request: ' + error.message)
-      else if (data?.success) fetchData()
-      else alert('Error approving request: ' + (data?.error || 'Unknown error'))
+      if (error) {
+        // The function's own message is in the response body; error.message is just "non-2xx"
+        const status = error.context?.status
+        const detail = await error.context?.json?.().then(b => b?.error || b?.msg || b?.message).catch(() => null)
+        alert('Error approving request: ' + (detail || error.message) + (status === 401 && !detail ? ' (your login session expired: reload the page and sign in again)' : ''))
+      } else if (data?.success) {
+        if (data.emailSent === false) alert(`Account created, but the welcome email didn't send. Have ${request.email} use "Forgot password" on the login page.`)
+        fetchData()
+      } else alert('Error approving request: ' + (data?.error || 'Unknown error'))
     } catch (err) {
       alert('Error approving request: ' + err.message)
     }

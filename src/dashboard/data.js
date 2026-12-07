@@ -134,7 +134,9 @@ export function useDashboardData({ profile, scope, needs, regionScoped }) {
     }
 
     const wanted = needKey.split(',').filter(k => k && SOURCES[k] && k !== 'profiles')
-    const results = await Promise.all(wanted.map(k => SOURCES[k](ctx).catch(e => { console.error(`dashboard ${k}:`, e); return [] })))
+    // Promise.resolve().then: a source may return a plain value (e.g. [] when there are no proposals yet)
+    // or throw synchronously; either way one source must never stop the dashboard from loading.
+    const results = await Promise.all(wanted.map(k => Promise.resolve().then(() => SOURCES[k](ctx)).catch(e => { console.error(`dashboard ${k}:`, e); return [] })))
     const next = {
       proposals,
       profiles: regionUserIds ? profiles.filter(p => regionUserIds.has(p.id)) : profiles,

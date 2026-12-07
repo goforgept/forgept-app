@@ -308,7 +308,7 @@ const TOOLS = [
   },
   {
     name: "search_products",
-    description: "Search the product library by name, part number, manufacturer, or category",
+    description: "Search products by name, part number, manufacturer, or category: the org's product library, its enabled price-sheet catalogs, and (for manufacturers) its own product catalog with MSRP, dealer and distributor prices",
     inputSchema: {
       type: "object",
       properties: {
@@ -1021,7 +1021,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       const [{ data: libProducts }, { data: pricing }, { data: orgRow }] = await Promise.all([
         libQuery,
         supabase.from("product_library_pricing").select("product_id, your_cost, vendor").eq("org_id", orgId).order("your_cost", { ascending: true }),
-        supabase.from("organizations").select("enabled_catalogs, catalog_discounts").eq("id", orgId).single(),
+        supabase.from("organizations").select("enabled_catalogs, catalog_discounts, org_type, name").eq("id", orgId).single(),
       ])
 
       // Build a map: product_id → best (lowest) cost entry
@@ -1078,8 +1078,40 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
         })
       }
 
-      const all = [...libResults, ...catResults]
-      return { total: all.length, products: all }
+      // 4. A manufacturer's own catalog (Catalog page): their products and price levels
+      let ownResults: any[] = []
+      if (orgRow?.org_type === "manufacturer") {
+        const safe = input.query ? `%${String(input.query).replace(/[,()]/g, " ")}%` : null
+        let ownQuery = supabase.from("products")
+          .select("name, part_number, description, category, unit, msrp, dealer_price, distributor_price, your_cost, default_markup_percent")
+          .eq("org_id", orgId).eq("active", true).order("name").limit(50)
+        if (safe) ownQuery = ownQuery.or(`name.ilike.${safe},part_number.ilike.${safe},description.ilike.${safe},category.ilike.${safe}`)
+        if (input.category) ownQuery = ownQuery.ilike("category", `%${input.category}%`)
+        const { data: own } = await ownQuery
+        const money = (v: any) => v != null ? `$${Number(v).toFixed(2)}` : null
+        // Same price the app uses when adding from the Catalog: cost + the product's default markup (35% if unset)
+        ownResults = (own || []).map((p: any) => {
+          const markup = Number(p.default_markup_percent) || 35
+          const cost = Number(p.your_cost) || 0
+          return {
+            name: p.name, part_number: p.part_number || null,
+            manufacturer: orgRow?.name || null, category: p.category || null,
+            description: p.description || null, unit: p.unit || null,
+            msrp: money(p.msrp), dealer_price: money(p.dealer_price), distributor_price: money(p.distributor_price),
+            your_cost: money(p.your_cost),
+            markup_percent: markup,
+            customer_price: cost > 0 ? money(cost * (1 + markup / 100)) : null,
+            source: "own catalog",
+          }
+        })
+      }
+
+      const all = [...ownResults, ...libResults, ...catResults]
+      return {
+        total: all.length,
+        ...(ownResults.length ? { pricing_note: "Items with source 'own catalog' are this company's own products. When adding them to a proposal, use your_cost as the cost and customer_price as the price (cost plus the product's default markup, the same as the app), unless the user asks for MSRP, dealer or distributor pricing." } : {}),
+        products: all,
+      }
     }
 
     case "get_inventory": {
