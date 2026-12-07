@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { useProfile } from '../context/ProfileContext'
 import { fetchTiers } from '../lib/pricingTiers'
+import { isMainContactRow } from '../lib/contacts'
 
 const INDUSTRIES = [
   'Electrical', 'Mechanical', 'Plumbing', 'HVAC', 'Audio/Visual', 'Security',
@@ -21,6 +22,13 @@ export default function NewProposal() {
   const [selectedLocationId, setSelectedLocationId] = useState('')
   const [clientContacts, setClientContacts] = useState([])
   const [selectedContactId, setSelectedContactId] = useState('__main__')
+  // "+ New contact" on an existing client: saved to the client's contacts, never over the main contact
+  const [newContact, setNewContact] = useState({ full_name: '', title: '', email: '', phone: '' })
+  const setNewContactField = (field, value) => {
+    setNewContact(prev => ({ ...prev, [field]: value }))
+    if (field === 'full_name') setForm(prev => ({ ...prev, client_name: value }))
+    if (field === 'email') setForm(prev => ({ ...prev, client_email: value }))
+  }
   const [taxRate, setTaxRate] = useState('')
   const [taxExempt, setTaxExempt] = useState(false)
   const [errors, setErrors] = useState({})
@@ -124,6 +132,8 @@ export default function NewProposal() {
       setForm(prev => ({ ...prev, client_name: client?.client_name || '', client_email: client?.email || '' }))
     } else if (value === '__none__') {
       setForm(prev => ({ ...prev, client_name: '', client_email: '' }))
+    } else if (value === '__new__') {
+      setForm(prev => ({ ...prev, client_name: newContact.full_name, client_email: newContact.email }))
     } else {
       const contact = clientContacts.find(c => c.id === value)
       if (contact) setForm(prev => ({ ...prev, client_name: contact.full_name || '', client_email: contact.email || '' }))
@@ -134,6 +144,7 @@ export default function NewProposal() {
     const e = {}
     if (!form.job_description.trim()) e.job_description = 'Deal name is required'
     if (!form.company.trim() && !selectedClientId) e.company = 'Company is required'
+    if (selectedClientId && selectedContactId === '__new__' && !newContact.full_name.trim()) e.new_contact = 'Enter the new contact\'s name'
     setErrors(e)
     return Object.keys(e).length === 0
   }
@@ -153,6 +164,18 @@ export default function NewProposal() {
     // Create client if new
     const params = new URLSearchParams(location.search)
     let clientId = params.get('clientId') || selectedClientId || null
+    let resolvedContactId = selectedContactId && !['__main__', '__none__', '__new__'].includes(selectedContactId) ? selectedContactId : null
+    // New person on an existing client: add them to the client's contacts (the main contact is left alone)
+    if (clientId && selectedContactId === '__new__') {
+      const { data: nc, error: ncErr } = await supabase.from('client_contacts').insert({
+        org_id: profile?.org_id, client_id: clientId,
+        full_name: newContact.full_name.trim(), title: newContact.title.trim() || null,
+        email: newContact.email.trim() || null, phone: newContact.phone.trim() || null,
+        is_primary: false, notes: '', location_id: null,
+      }).select('id').single()
+      if (ncErr) { alert('Could not add the contact: ' + ncErr.message); setSaving(false); return }
+      resolvedContactId = nc.id
+    }
     if (!clientId && form.company.trim()) {
       const { data: newClient } = await supabase.from('clients').insert({
         org_id: profile?.org_id,
@@ -165,6 +188,15 @@ export default function NewProposal() {
       }).select().single()
       if (newClient) {
         clientId = newClient.id
+        // The first person on a new client is their primary contact: keep them in the contacts list too
+        if ((form.client_name || '').trim()) {
+          const { data: pc } = await supabase.from('client_contacts').insert({
+            org_id: profile?.org_id, client_id: newClient.id,
+            full_name: form.client_name.trim(), email: (form.client_email || '').trim() || null,
+            is_primary: true, notes: '', location_id: null,
+          }).select('id').single()
+          if (pc) resolvedContactId = pc.id
+        }
         // Push new client to Zoho and QBO if connected (fire-and-forget)
         const { data: { session } } = await supabase.auth.getSession()
         const pushHeaders = { 'Content-Type': 'application/json', Authorization: `Bearer ${session?.access_token}` }
@@ -176,7 +208,6 @@ export default function NewProposal() {
 
     const taxRateVal = taxExempt ? 0 : (parseFloat(taxRate) || 0)
 
-    const resolvedContactId = selectedContactId && selectedContactId !== '__main__' && selectedContactId !== '__none__' ? selectedContactId : null
 
     const { data: proposal, error } = await supabase.from('proposals').insert({
       proposal_name: form.job_description,
@@ -335,13 +366,36 @@ export default function NewProposal() {
                       : '— Main client contact —'
                     return <option value="__main__">{mainLabel}</option>
                   })()}
-                  {clientContacts.map(c => (
+                  {clientContacts.filter(c => !isMainContactRow(c, clients.find(cl => cl.id === selectedClientId))).map(c => (
                     <option key={c.id} value={c.id}>
                       {c.full_name}{c.title ? ` · ${c.title}` : ''}{c.email ? ` — ${c.email}` : ''}
                     </option>
                   ))}
+                  <option value="__new__">+ New contact…</option>
                   <option value="__none__">— No specific contact —</option>
                 </select>
+                {selectedContactId === '__new__' && (
+                  <div className="grid grid-cols-2 gap-3 mt-3">
+                    <div>
+                      <label className="text-fp-muted text-xs mb-1 block" htmlFor="nc-name">Name <span className="text-[#C8622A]">*</span></label>
+                      <input id="nc-name" type="text" value={newContact.full_name} onChange={e => { setNewContactField('full_name', e.target.value); setErrors(prev => ({ ...prev, new_contact: '' })) }} className={inputClass('new_contact')} />
+                      {errors.new_contact && <p className="text-red-400 text-xs mt-1">{errors.new_contact}</p>}
+                    </div>
+                    <div>
+                      <label className="text-fp-muted text-xs mb-1 block" htmlFor="nc-title">Title</label>
+                      <input id="nc-title" type="text" value={newContact.title} onChange={e => setNewContactField('title', e.target.value)} className={inputClass('nc_title')} />
+                    </div>
+                    <div>
+                      <label className="text-fp-muted text-xs mb-1 block" htmlFor="nc-email">Email</label>
+                      <input id="nc-email" type="email" value={newContact.email} onChange={e => setNewContactField('email', e.target.value)} className={inputClass('nc_email')} />
+                    </div>
+                    <div>
+                      <label className="text-fp-muted text-xs mb-1 block" htmlFor="nc-phone">Phone</label>
+                      <input id="nc-phone" type="tel" value={newContact.phone} onChange={e => setNewContactField('phone', e.target.value)} className={inputClass('nc_phone')} />
+                    </div>
+                    <p className="col-span-2 text-fp-muted text-xs">Added to this client's contacts. Their main contact stays the same.</p>
+                  </div>
+                )}
                 {selectedContactId && selectedContactId !== '__main__' && selectedContactId !== '__none__' && (() => {
                   const contact = clientContacts.find(c => c.id === selectedContactId)
                   return contact ? (

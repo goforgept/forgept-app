@@ -276,7 +276,7 @@ export default function ProposalDetail({ isAdmin }) {
   const fetchProposal = async () => {
     const { data } = await supabase
       .from('proposals')
-      .select('id,proposal_name,company,client_name,client_email,client_id,rep_name,rep_email,rep_phone,rep_title,industry,status,pipeline_stage_id,close_date,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,sent_at,org_id,user_id,collaborator_ids,has_recurring,scope_of_work,job_description,submission_type,quote_number,contract_number,lump_sum_pricing,hide_material_prices,hide_labor_breakdown,lump_sum_labor,show_msrp,show_compliance,show_warranty,warranty_text,warranty_template_id,show_terms,terms_text,tc_font_size,tax_rate,tax_exempt,qbo_invoice_id,location_id,signing_token,signature_name,signature_at,signed_pdf_url,sla_contracts,monitoring_contracts,sla_contract,monitoring_contract,revision_number,original_proposal_id,is_current_revision,archived_at,show_cover_page,disable_auto_updates,disable_followup_emails,quote_expires_at,shipping_fee,shipping_your_cost,shipping_description')
+      .select('id,proposal_name,company,client_name,client_email,client_id,contact_id,rep_name,rep_email,rep_phone,rep_title,industry,status,pipeline_stage_id,close_date,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,sent_at,org_id,user_id,collaborator_ids,has_recurring,scope_of_work,job_description,submission_type,quote_number,contract_number,lump_sum_pricing,hide_material_prices,hide_labor_breakdown,lump_sum_labor,show_msrp,show_compliance,show_warranty,warranty_text,warranty_template_id,show_terms,terms_text,tc_font_size,tax_rate,tax_exempt,qbo_invoice_id,location_id,signing_token,signature_name,signature_at,signed_pdf_url,sla_contracts,monitoring_contracts,sla_contract,monitoring_contract,revision_number,original_proposal_id,is_current_revision,archived_at,show_cover_page,disable_auto_updates,disable_followup_emails,quote_expires_at,shipping_fee,shipping_your_cost,shipping_description')
       .eq('id', id)
       .single()
 
@@ -3128,23 +3128,39 @@ export default function ProposalDetail({ isAdmin }) {
   }
 
   const openEditClientModal = async () => {
-    setEditClientForm({ client_name: proposal?.client_name || '', company: proposal?.company || '', client_email: proposal?.client_email || '', client_id: proposal?.client_id || '' })
+    setEditClientForm({
+      client_name: proposal?.client_name || '', company: proposal?.company || '', client_email: proposal?.client_email || '', client_id: proposal?.client_id || '',
+      contact_id: proposal?.contact_id || '', new_contact: { full_name: '', title: '', email: '', phone: '' },
+    })
     const { data: clientsData } = await supabase.from('clients').select('id, company, client_name, email').eq('org_id', profile.org_id).order('company', { ascending: true })
     setAllClients(clientsData || [])
     setShowEditClientModal(true)
   }
 
+  // Only the proposal changes: the client's main contact is never overwritten from here.
+  // A new person is added to the client's contacts and becomes this proposal's contact.
   const saveClientInfo = async () => {
+    const f = editClientForm
+    const selectedClientId = f.client_id || null
+    const client = allClients.find(c => c.id === selectedClientId)
+    let contactId = selectedClientId && f.contact_id && !['__new__', '__none__'].includes(f.contact_id) ? f.contact_id : null
+    const nc = f.new_contact || {}
+    if (selectedClientId && f.contact_id === '__new__' && !(nc.full_name || '').trim()) { alert("Enter the new contact's name."); return }
     setSavingClient(true)
-    const selectedClientId = editClientForm.client_id || null
-    let finalForm = { ...editClientForm }
-    if (selectedClientId && selectedClientId !== proposal?.client_id) {
-      const found = allClients.find(c => c.id === selectedClientId)
-      if (found) { finalForm = { ...finalForm, client_name: found.client_name || finalForm.client_name, company: found.company || finalForm.company, client_email: found.email || finalForm.client_email } }
+    if (selectedClientId && f.contact_id === '__new__') {
+      const { data: created, error: ncErr } = await supabase.from('client_contacts').insert({
+        org_id: profile.org_id, client_id: selectedClientId,
+        full_name: nc.full_name.trim(), title: (nc.title || '').trim() || null,
+        email: (nc.email || '').trim() || null, phone: (nc.phone || '').trim() || null,
+        is_primary: false, notes: '', location_id: null,
+      }).select('id').single()
+      if (ncErr) { alert('Could not add the contact: ' + ncErr.message); setSavingClient(false); return }
+      contactId = created.id
     }
-    await supabase.from('proposals').update({ client_id: selectedClientId, client_name: finalForm.client_name, company: finalForm.company, client_email: finalForm.client_email }).eq('id', id)
-    if (selectedClientId) { await supabase.from('clients').update({ client_name: finalForm.client_name, company: finalForm.company, email: finalForm.client_email }).eq('id', selectedClientId) }
-    setProposal(prev => ({ ...prev, client_id: selectedClientId, client_name: finalForm.client_name, company: finalForm.company, client_email: finalForm.client_email }))
+    const finalForm = { client_name: f.client_name, client_email: f.client_email, company: client ? (client.company || f.company) : f.company }
+    const { error: upErr } = await supabase.from('proposals').update({ client_id: selectedClientId, contact_id: contactId, client_name: finalForm.client_name, company: finalForm.company, client_email: finalForm.client_email }).eq('id', id)
+    if (upErr) { alert('Client info was not saved: ' + upErr.message); setSavingClient(false); return }
+    setProposal(prev => ({ ...prev, client_id: selectedClientId, contact_id: contactId, client_name: finalForm.client_name, company: finalForm.company, client_email: finalForm.client_email }))
     logActivity('Client info updated')
     setShowEditClientModal(false)
     setSavingClient(false)

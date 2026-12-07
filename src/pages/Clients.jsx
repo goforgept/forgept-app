@@ -129,6 +129,18 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
 
     if (error) { setError(error.message); setSaving(false); return }
 
+    // The main contact also goes in the client's contacts list (as the primary contact)
+    const mainName = (form.client_type === 'residential'
+      ? [form.first_name, form.last_name].filter(Boolean).join(' ')
+      : form.client_name || '').trim()
+    if (newClient?.id && form.client_type !== 'residential' && mainName) {
+      await supabase.from('client_contacts').insert({
+        org_id: orgId, client_id: newClient.id, full_name: mainName,
+        email: (form.email || '').trim() || null, phone: (form.phone || '').trim() || null,
+        is_primary: true, notes: '', location_id: null,
+      })
+    }
+
     setForm(emptyForm)
     setNewTierId('')
     setPanel(null)
