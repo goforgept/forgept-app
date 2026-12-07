@@ -5,6 +5,8 @@ import Sidebar from '../components/Sidebar'
 import PipelineStagesModal from '../components/pipeline/PipelineStagesModal'
 import { statusForStage, stageOf } from '../lib/pipeline'
 import { usePermissions } from '../hooks/usePermissions'
+import { useProfile } from '../context/ProfileContext'
+import { regionMemberIds } from '../lib/regions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER } from '../components/tags/tags'
 
 const DEFAULT_STAGES = [
@@ -35,10 +37,12 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
   const tagApi = useTags(['client', 'proposal'])
   const navigate = useNavigate()
   const { canWrite, scope } = usePermissions()
+  const { profile: me } = useProfile()
+  const [regionOnly, setRegionOnly] = useState(false)
 
   useEffect(() => {
-    fetchData()
-  }, [])
+    if (me?.id) fetchData()
+  }, [me?.id])
 
   const fetchData = async () => {
     const { data: { user } } = await supabase.auth.getUser()
@@ -77,6 +81,12 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
 
     let proposalsQuery = supabase.from('proposals').select('*').eq('org_id', profile.org_id).eq('is_current_revision', true).order('created_at', { ascending: false })
     if (scope('pipeline') === 'own') proposalsQuery = proposalsQuery.eq('user_id', profile.id)
+    else {
+      // Regional managers: only deals owned by people in their region
+      const regionIds = await regionMemberIds(me)
+      if (regionIds) proposalsQuery = proposalsQuery.in('user_id', [...regionIds])
+      setRegionOnly(!!regionIds)
+    }
 
     const [proposalsRes, clientsRes] = await Promise.all([
       proposalsQuery,
@@ -210,6 +220,7 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
             <p className="text-fp-muted text-sm mt-0.5">
               ${totalPipeline.toLocaleString()} active · ${wonPipeline.toLocaleString()} won
             </p>
+            {regionOnly && <p className="text-fp-muted text-xs mt-1">Showing your region only</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             <select

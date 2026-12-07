@@ -223,7 +223,7 @@ const NAV_GROUPS_REP = (featureProposals, featureCRM, featureInvoices, orgType, 
         { label: 'Forecast', path: '/forecast', icon: '📈' },
         { label: 'Sales KPIs', path: '/sales-kpi', icon: '🎯' },
       ] : []),
-      ...(featureProposals && orgType !== 'manufacturer' ? [
+      ...(featureProposals ? [
         { label: 'Proposals', path: '/proposals', icon: '📋' },
       ] : []),
       { label: 'Clients', path: '/clients', icon: '🏢' },

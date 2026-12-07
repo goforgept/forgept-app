@@ -5,6 +5,7 @@ import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { useProfile } from '../context/ProfileContext'
 import { usePermissions } from '../hooks/usePermissions'
+import { regionMemberIds } from '../lib/regions'
 
 const pval = p => p.subtotal_value ?? p.proposal_value ?? 0
 
@@ -15,6 +16,7 @@ export default function Forecast({ isAdmin, featureProposals = true, featureCRM 
   const [stages, setStages] = useState([])
   const [loading, setLoading] = useState(true)
   const [dayRange, setDayRange] = useState(90)
+  const [regionOnly, setRegionOnly] = useState(false)
   const navigate = useNavigate()
 
   useEffect(() => { if (profile?.org_id) fetchData() }, [profile?.org_id])
@@ -23,6 +25,12 @@ export default function Forecast({ isAdmin, featureProposals = true, featureCRM 
     if (!profile?.org_id) { setLoading(false); return }
     let proposalsQuery = supabase.from('proposals').select('*').eq('org_id', profile.org_id).eq('is_current_revision', true).is('archived_at', null).order('created_at', { ascending: false })
     if (scope('pipeline') === 'own') proposalsQuery = proposalsQuery.eq('user_id', profile.id)
+    else {
+      // Regional managers: only deals owned by people in their region
+      const regionIds = await regionMemberIds(profile)
+      if (regionIds) proposalsQuery = proposalsQuery.in('user_id', [...regionIds])
+      setRegionOnly(!!regionIds)
+    }
 
     const [proposalsRes, stagesRes] = await Promise.all([
       proposalsQuery,
@@ -135,6 +143,7 @@ export default function Forecast({ isAdmin, featureProposals = true, featureCRM 
           <div>
             <h2 className="text-fp-text text-2xl font-bold">Forecast</h2>
             <p className="text-fp-muted text-sm mt-0.5">Revenue pipeline and close projections</p>
+            {regionOnly && <p className="text-fp-muted text-xs mt-1">Showing your region only</p>}
           </div>
           <select value={dayRange} onChange={e => setDayRange(e.target.value === 'all' ? 'all' : Number(e.target.value))}
             className="bg-fp-card border border-fp-border text-fp-text text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-fp-brand cursor-pointer">

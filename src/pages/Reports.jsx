@@ -9,6 +9,7 @@ import * as XLSX from 'xlsx'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { useTags } from '../components/tags/tags'
+import { isRegionScoped } from '../lib/regions'
 
 // ── Multi-select searchable combobox ──────────────────────────────────────────
 function MultiSelect({ options, selected, onChange, placeholder = 'Search…' }) {
@@ -264,7 +265,7 @@ export default function Reports(props) {
   useEffect(() => {
     if (!profile?.org_id) return
     const load = async () => {
-      const isRegionalVP = props.featureRegions && profile?.is_regional_vp && profile?.region_id
+      const isRegionalVP = props.featureRegions && isRegionScoped(profile)
 
       // If this is a regional VP, scope everything to their region's members
       let scopedRepNames = null

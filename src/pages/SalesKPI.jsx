@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { useProfile } from '../context/ProfileContext'
 import Sidebar from '../components/Sidebar'
+import { regionMemberIds } from '../lib/regions'
 import { fetchGoals, indexGoals, recurringGoal, saveGoals, ACTIVITY_METRICS } from '../lib/goals'
 
 const METRICS = [
@@ -69,6 +70,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
   const [wonDeals, setWonDeals] = useState([])
   const [targets, setTargets] = useState([]) // rep_kpi_targets rows
   const [loading, setLoading] = useState(true)
+  const [regionOnly, setRegionOnly] = useState(false)
 
   // Target editing state (manager only)
   const [editingRep, setEditingRep] = useState(null)
@@ -98,6 +100,11 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
     setLoading(true)
     const { start, end } = getPeriodRange(period, periodOffset)
     const orgId = profile.org_id
+    // Regional managers: only people in their region, and only their numbers
+    const regionIds = await regionMemberIds(profile)
+    const ids = regionIds ? [...regionIds] : null
+    const inRegion = (q, col) => ids ? q.in(col, ids) : q
+    setRegionOnly(!!regionIds)
 
     const [
       { data: repData },
@@ -107,14 +114,14 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
       { data: wonData },
       goalRows,
     ] = await Promise.all([
-      supabase.from('profiles').select('id, full_name, org_role, role, deactivated_at').eq('org_id', orgId).order('full_name'),
+      inRegion(supabase.from('profiles').select('id, full_name, org_role, role, deactivated_at').eq('org_id', orgId), 'id').order('full_name'),
       // Hand-logged activities have no source; `not source = 'system'` would silently drop them (NULL)
-      supabase.from('activities').select('user_id, type, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).or('source.is.null,source.neq.system'),
-      supabase.from('tasks').select('assigned_to, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).not('meeting_type', 'is', null),
+      inRegion(supabase.from('activities').select('user_id, type, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).or('source.is.null,source.neq.system'), 'user_id'),
+      inRegion(supabase.from('tasks').select('assigned_to, created_at').eq('org_id', orgId).gte('created_at', start).lt('created_at', end).not('meeting_type', 'is', null), 'assigned_to'),
       // New proposals created in the period (a revision isn't a new proposal)
-      supabase.from('proposals').select('user_id, created_at').eq('org_id', orgId).is('original_proposal_id', null).gte('created_at', start).lt('created_at', end),
+      inRegion(supabase.from('proposals').select('user_id, created_at').eq('org_id', orgId).is('original_proposal_id', null).gte('created_at', start).lt('created_at', end), 'user_id'),
       // Deals closed won in the period, same rule as the dashboard (won date = updated_at)
-      supabase.from('proposals').select('user_id').eq('org_id', orgId).eq('status', 'Won').eq('is_current_revision', true).gte('updated_at', start).lt('updated_at', end),
+      inRegion(supabase.from('proposals').select('user_id').eq('org_id', orgId).eq('status', 'Won').eq('is_current_revision', true).gte('updated_at', start).lt('updated_at', end), 'user_id'),
       fetchGoals(orgId),
     ])
 
@@ -349,6 +356,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
         <div>
           <h1 className="text-fp-text font-bold text-2xl">Sales KPIs</h1>
           <p className="text-fp-muted text-sm mt-0.5">Activity targets and actuals per rep</p>
+          {regionOnly && <p className="text-fp-muted text-xs mt-1">Showing your region only</p>}
         </div>
         <div className="flex items-center gap-2">
           {PERIODS.map(p => (
