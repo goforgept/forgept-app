@@ -29,14 +29,21 @@ async function signProposal(token: string) {
 async function signLoad(token: string) {
   const proposal = await signProposal(token)
   if (!proposal) return json({ error: 'This signing link is invalid or has expired.' }, 404)
-  const [items, sections, locations, orgProf, org] = await Promise.all([
-    db.from('bom_line_items').select('id, item_name, part_number_sku, quantity, unit, customer_price_unit, customer_price_total, section_id').eq('proposal_id', proposal.id),
+  const [items, sections, locations, orgProf, org, tier] = await Promise.all([
+    db.from('bom_line_items').select('id, item_name, part_number_sku, quantity, unit, customer_price_unit, customer_price_total, msrp_unit, section_id').eq('proposal_id', proposal.id),
     db.from('proposal_sections').select('*').eq('proposal_id', proposal.id).order('sort_order', { ascending: true }),
     db.from('proposal_locations').select('*').eq('proposal_id', proposal.id).order('sort_order', { ascending: true }),
     db.from('profiles').select('terms_and_conditions, about_us, company_name, logo_url, primary_color').eq('org_id', proposal.org_id).limit(1).maybeSingle(),
     db.from('organizations').select('warranty_templates').eq('id', proposal.org_id).maybeSingle(),
+    // Manufacturer partner quotes: the tier and registered deal shown on the quote (absent until the tiers SQL has run)
+    db.from('proposals').select('deal_reg_number, deal_reg_points, pricing_tiers(name)').eq('id', proposal.id).maybeSingle(),
   ])
+  const t = tier.error ? null : tier.data
+  const partnerPricing = t?.pricing_tiers?.name
+    ? { tier_name: t.pricing_tiers.name, deal_reg_number: t.deal_reg_number || null, deal_reg_points: t.deal_reg_points || null }
+    : null
   return json({
+    partnerPricing,
     proposal,
     items: items.data || [],
     sections: sections.data || [],

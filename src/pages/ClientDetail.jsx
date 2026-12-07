@@ -10,6 +10,7 @@ import TaskList from '../components/TaskList'
 import { clientName } from '../utils/client'
 import { normalizeLinkedIn, LinkedInIcon } from '../lib/linkedin'
 import { useTags, TagEditor, TagList, applyTags } from '../components/tags/tags'
+import { fetchTiers, openProposalsForClient } from '../lib/pricingTiers'
 
 const INDUSTRIES = [
   'Electrical', 'Mechanical', 'Plumbing', 'HVAC', 'Audio/Visual', 'Security',
@@ -41,6 +42,9 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
   const [teamProfiles, setTeamProfiles] = useState([])
   const [loading, setLoading] = useState(true)
   const [editingClient, setEditingClient] = useState(false)
+  // Manufacturer partner tiers (empty for everyone else)
+  const [tiers, setTiers] = useState([])
+  const [requoteList, setRequoteList] = useState(null)  // open proposals priced at the partner's old tier
   const [editForm, setEditForm] = useState({})
   const [savingClient, setSavingClient] = useState(false)
   const [activeTab, setActiveTab] = useState('proposals')
@@ -119,6 +123,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
     supabase.from('organizations').select('timezone').eq('id', profile.org_id).single()
       .then(({ data: orgData }) => { if (orgData?.timezone) setOrgTimezone(orgData.timezone) })
     fetchClientEmails(profile.id)
+    if (profile?.organizations?.org_type === 'manufacturer') fetchTiers(profile.org_id).then(setTiers)
   }, [profile?.org_id])
 
   const fetchClient = async () => {
@@ -482,7 +487,13 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
       first_name: editForm.first_name || null, last_name: editForm.last_name || null,
       company: editForm.company, client_name: editForm.client_name, email: editForm.email, phone: editForm.phone, website: editForm.website || null,
       industry: editForm.industry, address: editForm.address, city: editForm.city, state: editForm.state, zip: editForm.zip, notes: editForm.notes, store_id: editForm.store_id || null, net_terms: editForm.net_terms || 'NET 30', payment_method: editForm.payment_method || 'Default',
+      ...(tiers.length > 0 ? { pricing_tier_id: editForm.pricing_tier_id || null } : {}),
     }).eq('id', id)
+    // Tier changed: open proposals were priced at the old tier and need requoting
+    if (tiers.length > 0 && (editForm.pricing_tier_id || null) !== (client?.pricing_tier_id || null)) {
+      const open = await openProposalsForClient(id)
+      if (open.length > 0) setRequoteList(open)
+    }
     await fetchClient()
     setEditingClient(false)
     setSavingClient(false)
@@ -778,6 +789,7 @@ const deleteMeeting = async (meetingId) => {
         <div className="bg-fp-card rounded-xl px-6 py-4 flex gap-8 flex-wrap">
           {client?.email && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Email</span>{/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(client.email) ? <a href={`mailto:${client.email}`} className="text-[#C8622A] text-sm hover:underline">{client.email}</a> : <span className="text-[#C8622A] text-sm">{client.email}</span>}</div>}
           {client?.phone && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Phone</span>{/^[+0-9][0-9()\-.\s#,]{0,30}$/.test(client.phone) ? <a href={`tel:${client.phone.replace(/[^0-9+]/g, '')}`} className="text-fp-text text-sm hover:text-[#C8622A] transition-colors">{client.phone}</a> : <span className="text-fp-text text-sm">{client.phone}</span>}</div>}
+          {tiers.length > 0 && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Partner Tier</span><span className="text-fp-text text-sm font-semibold">{tiers.find(t => t.id === client?.pricing_tier_id)?.name || 'None (MSRP)'}</span></div>}
           {client?.industry && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Industry</span><span className="text-fp-text text-sm">{client.industry}</span></div>}
           {client?.website && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Website</span><button onClick={() => window.open(/^https?:\/\//i.test(client.website) ? client.website : `https://${client.website}`, '_blank')} className="text-[#C8622A] text-sm hover:underline text-left">{client.website.replace(/^https?:\/\//i, '')}</button></div>}
           {client?.linkedin_url && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">LinkedIn</span><a href={client.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-[#C8622A] text-sm hover:underline inline-flex items-center gap-1"><LinkedInIcon className="w-3.5 h-3.5" />Company page</a></div>}
@@ -1750,6 +1762,7 @@ const deleteMeeting = async (meetingId) => {
                 <div><label className="text-fp-muted text-xs mb-1 block">Phone</label><input type="text" value={editForm.phone || ''} onChange={e => setEditForm(p => ({ ...p, phone: e.target.value }))} className={inputClass} /></div>
                 <div><label className="text-fp-muted text-xs mb-1 block">Website</label><input type="url" value={editForm.website || ''} onChange={e => setEditForm(p => ({ ...p, website: e.target.value }))} placeholder="https://example.com" className={inputClass} /></div>
                 <div><label className="text-fp-muted text-xs mb-1 block">Company LinkedIn</label><input type="url" value={editForm.linkedin_url || ''} onChange={e => { setEditForm(p => ({ ...p, linkedin_url: e.target.value })); setLinkedinError(null) }} placeholder="linkedin.com/company/acme" className={inputClass} />{linkedinError && <p className="text-red-400 text-xs mt-1">{linkedinError}</p>}</div>
+                {tiers.length > 0 && <div><label className="text-fp-muted text-xs mb-1 block" htmlFor="client-tier">Partner Tier</label><select id="client-tier" value={editForm.pricing_tier_id || ''} onChange={e => setEditForm(p => ({ ...p, pricing_tier_id: e.target.value || null }))} className={inputClass}><option value="">None (MSRP)</option>{tiers.map(t => <option key={t.id} value={t.id}>{t.name} ({t.default_discount_percent}% off)</option>)}</select></div>}
                 <div><label className="text-fp-muted text-xs mb-1 block">Industry</label><select value={editForm.industry || ''} onChange={e => setEditForm(p => ({ ...p, industry: e.target.value }))} className={inputClass}><option value="">Select industry</option>{INDUSTRIES.map(i => <option key={i} value={i}>{i}</option>)}</select></div>
                 <div><label className="text-fp-muted text-xs mb-1 block">Store ID</label><input type="text" value={editForm.store_id || ''} onChange={e => setEditForm(p => ({ ...p, store_id: e.target.value }))} placeholder="e.g. STR-001" className={inputClass} /></div>
                 <div><label className="text-fp-muted text-xs mb-1 block">Payment Terms</label><select value={editForm.net_terms || 'NET 30'} onChange={e => setEditForm(p => ({ ...p, net_terms: e.target.value }))} className={inputClass}>{['Due on Receipt', 'NET 15', 'NET 30', 'NET 45', 'NET 60', 'NET 90'].map(t => <option key={t}>{t}</option>)}</select></div>
@@ -1766,6 +1779,29 @@ const deleteMeeting = async (meetingId) => {
                 <button onClick={() => setEditingClient(false)} className="flex-1 py-2 text-fp-muted hover:text-fp-text text-sm transition-colors">Cancel</button>
                 <button onClick={saveClient} disabled={savingClient} className="flex-1 bg-fp-brand text-white py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors disabled:opacity-50">{savingClient ? 'Saving...' : 'Save Changes'}</button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {requoteList && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[70] p-4" onClick={() => setRequoteList(null)}>
+          <div className="bg-fp-card rounded-2xl w-full max-w-md p-6" onClick={e => e.stopPropagation()} role="alertdialog" aria-labelledby="requote-title">
+            <h3 id="requote-title" className="text-fp-text font-bold text-lg mb-1">Open proposals need requoting</h3>
+            <p className="text-fp-muted text-sm mb-4">
+              {clientName(client)} is now {tiers.find(t => t.id === client?.pricing_tier_id)?.name || 'on MSRP pricing (no tier)'}.
+              These open proposals still have the old tier's prices. Open each one and use <span className="text-fp-text font-semibold">Reprice to tier</span> before sending.
+            </p>
+            <div className="space-y-2 mb-5 max-h-64 overflow-y-auto">
+              {requoteList.map(p => (
+                <button key={p.id} onClick={() => navigate(`/proposal/${p.id}`)}
+                  className="w-full text-left bg-fp-inset hover:bg-fp-hover rounded-lg px-3 py-2 flex justify-between gap-3 transition-colors">
+                  <span className="text-fp-text text-sm truncate">{p.quote_number ? `${p.quote_number} · ` : ''}{p.proposal_name}</span>
+                  <span className="text-fp-muted text-xs shrink-0">{p.status}</span>
+                </button>
+              ))}
+            </div>
+            <div className="flex justify-end">
+              <button onClick={() => setRequoteList(null)} className="bg-fp-brand text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f]">Got it</button>
             </div>
           </div>
         </div>

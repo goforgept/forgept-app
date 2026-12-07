@@ -43,6 +43,8 @@ import WarrantySection from '../components/proposal/WarrantySection'
 import TermsSection from '../components/proposal/TermsSection'
 import { htmlToPlain, renderHtmlToPdf } from '../components/proposal/RichTextEditor'
 import CatalogSearch from '../components/CatalogSearch'
+import PartnerPricingBar from '../components/proposal/PartnerPricingBar'
+import { fetchTiers, priceCatalogProduct, lineDiscount } from '../lib/pricingTiers'
 import { APP_BASE_URL } from '../config'
 import { copyTags } from '../components/tags/tags'
 import FollowupsPanel from '../components/proposal/FollowupsPanel'
@@ -99,6 +101,10 @@ export default function ProposalDetail({ isAdmin }) {
   const [renewalDates, setRenewalDates] = useState({})
   const renewalSaves = useRef({})                 // newest date typed per item
   const renewalChain = useRef(Promise.resolve())  // renewal date saves run in order
+  // Manufacturer partner pricing: the org's tiers, this proposal's tier + registered deal, and the client's current tier
+  const [tiers, setTiers] = useState([])
+  const [partnerPricing, setPartnerPricing] = useState({ pricing_tier_id: null, deal_reg_number: '', deal_reg_points: '' })
+  const [clientTierId, setClientTierId] = useState(null)
   const [savingRenewal, setSavingRenewal] = useState(false)
   const [showRenewalModal, setShowRenewalModal] = useState(false)
   const [pendingRenewalItems, setPendingRenewalItems] = useState([])
@@ -232,6 +238,22 @@ export default function ProposalDetail({ isAdmin }) {
     fetchPhotos()
     fetchVendors()
   }, [id])
+
+  // Partner tiers (manufacturers only). Separate tolerant queries: these columns only exist once the tiers SQL has run.
+  useEffect(() => {
+    if (orgType !== 'manufacturer' || !profile?.org_id || !id) return
+    fetchTiers(profile.org_id).then(setTiers)
+    supabase.from('proposals').select('pricing_tier_id, deal_reg_number, deal_reg_points').eq('id', id).maybeSingle()
+      .then(({ data, error }) => { if (!error && data) setPartnerPricing({ pricing_tier_id: data.pricing_tier_id, deal_reg_number: data.deal_reg_number || '', deal_reg_points: data.deal_reg_points ?? '' }) })
+  }, [orgType, profile?.org_id, id])
+  useEffect(() => {
+    if (orgType !== 'manufacturer' || !proposal?.client_id) { setClientTierId(null); return }
+    supabase.from('clients').select('pricing_tier_id').eq('id', proposal.client_id).maybeSingle()
+      .then(({ data, error }) => { if (!error) setClientTierId(data?.pricing_tier_id || null) })
+  }, [orgType, proposal?.client_id])
+  // The proposal's own tier wins; a proposal that has never been tier-priced follows the client's tier
+  const activeTier = tiers.length ? tiers.find(t => t.id === (partnerPricing.pricing_tier_id || clientTierId)) || null : null
+  const dealRegPoints = parseFloat(partnerPricing.deal_reg_points) || 0
 
   useEffect(() => {
     if (!profile?.org_id) return
@@ -1274,7 +1296,50 @@ export default function ProposalDetail({ isAdmin }) {
     setLibrarySelectedVendor({})
   }
 
+  const savePartnerPricing = async (patch) => {
+    const next = { ...partnerPricing, ...patch }
+    const { error } = await supabase.from('proposals').update({
+      pricing_tier_id: next.pricing_tier_id || null,
+      deal_reg_number: (next.deal_reg_number || '').trim() || null,
+      deal_reg_points: parseFloat(next.deal_reg_points) || null,
+    }).eq('id', id)
+    if (error) { alert(`Partner pricing was not saved: ${error.message}`); return false }
+    setPartnerPricing(next)
+    return true
+  }
+
+  // Price every catalog item on the quote at the current tier (+ registered deal) and open the editor to review
+  const repriceToTier = async (tierId) => {
+    if (editingBOM) { alert('Save or cancel your parts list edits first.'); return }
+    tierId = tierId || null
+    const tier = tiers.find(t => t.id === tierId) || null
+    const { data: products } = await supabase.from('products').select('*').eq('org_id', proposal.org_id).eq('active', true)
+    const byPart = new Map(), byName = new Map()
+    ;(products || []).forEach(p => {
+      if (p.part_number) byPart.set(p.part_number.trim().toLowerCase(), p)
+      byName.set((p.name || '').trim().toLowerCase(), p)
+    })
+    let count = 0
+    const lines = lineItems.map(l => {
+      const prod = (l.part_number_sku && byPart.get(l.part_number_sku.trim().toLowerCase())) || byName.get((l.item_name || '').trim().toLowerCase())
+      if (!prod || !(parseFloat(prod.msrp) > 0)) return { ...l }
+      const priced = priceCatalogProduct(prod, tier, dealRegPoints)
+      const qty = parseFloat(l.quantity) || 0
+      count++
+      return { ...l, your_cost_unit: priced.your_cost_unit, msrp_unit: priced.msrp_unit, markup_percent: priced.markup_percent,
+        customer_price_unit: priced.customer_price_unit, customer_price_total: ((parseFloat(priced.customer_price_unit) || 0) * qty).toFixed(2), pricing_status: priced.pricing_status }
+    })
+    if (count === 0) { alert('No items on this quote match a catalog product with an MSRP.'); return }
+    if (tierId !== (partnerPricing.pricing_tier_id || null) && !(await savePartnerPricing({ pricing_tier_id: tierId }))) return
+    setEditLines(lines)
+    setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))
+    setEditingBOM(true)
+    alert(`${count} item${count === 1 ? '' : 's'} repriced at ${tier ? tier.name : 'MSRP'}${dealRegPoints ? ` + ${dealRegPoints} pts registered deal` : ''}. Review the prices, then Save.`)
+  }
+
   const addFromCatalog = (item) => {
+    // Remember which tier priced this quote, so a later tier change on the client can be flagged
+    if (activeTier && !partnerPricing.pricing_tier_id) savePartnerPricing({ pricing_tier_id: activeTier.id })
     const newLine = {
       proposal_id: id,
       item_name: item.item_name,
@@ -1287,7 +1352,8 @@ export default function ProposalDetail({ isAdmin }) {
       your_cost_unit: item.your_cost_unit || '',
       markup_percent: item.markup_percent || String(parseFloat(profile?.default_markup_percent) || 35),
       customer_price_unit: item.customer_price_unit || '',
-      customer_price_total: '',
+      customer_price_total: item.customer_price_unit ? String(item.customer_price_unit) : '',
+      msrp_unit: item.msrp_unit || '',
       pricing_status: item.pricing_status || 'Needs Pricing',
     }
     if (!editingBOM) {
@@ -3174,7 +3240,8 @@ export default function ProposalDetail({ isAdmin }) {
     const { id: _id, created_at, archived_at, ...fields } = proposal
     const { data: newProposal, error } = await supabase
       .from('proposals')
-      .insert({ ...fields, status: 'Draft', revision_number: nextRevNum, original_proposal_id: originalId, is_current_revision: true })
+      .insert({ ...fields, ...(tiers.length ? { pricing_tier_id: partnerPricing.pricing_tier_id || null, deal_reg_number: partnerPricing.deal_reg_number || null, deal_reg_points: parseFloat(partnerPricing.deal_reg_points) || null } : {}),
+        status: 'Draft', revision_number: nextRevNum, original_proposal_id: originalId, is_current_revision: true })
       .select().single()
     if (error || !newProposal) return
 
@@ -3774,23 +3841,38 @@ const analyzeDrawing = async () => {
       doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
       doc.text('Materials & Pricing', 14, yPos)
       yPos += 6
+      // Manufacturer partner quote: name the tier (and registered deal) above the table
+      const tierPdf = !isLumpSum && activeTier
+      if (tierPdf) {
+        const reg = partnerPricing.deal_reg_number || dealRegPoints
+          ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${dealRegPoints ? ` (+${dealRegPoints}% off MSRP)` : ''}`
+          : ''
+        doc.setFontSize(9); doc.setFont(pdfFont, 'normal'); doc.setTextColor(80, 80, 80)
+        doc.text(`Partner tier: ${activeTier.name}${reg}`, 14, yPos)
+        yPos += 5
+      }
       const materialsTotal = lineItems.reduce((sum, item) => sum + (item.customer_price_total || 0), 0)
       const showMsrpCol = p?.show_msrp && features.msrp
       const showCompliance = features.complianceFields && !!p?.show_compliance
       const fmtMoney = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
       const complianceCols = showCompliance ? ['Lead Time', 'COO', 'Berry'] : []
+      const fmtPct = (item) => { const d = lineDiscount(item); return d == null ? '—' : `${d}%` }
       const pdfHead = isLumpSum
         ? [['Item', 'Part #', 'Qty', ...complianceCols]]
+        : tierPdf
+          ? [['Item', 'Part #', 'Qty', 'MSRP', 'Discount', 'Your Cost', 'Total', ...complianceCols]]
         : showMsrpCol
           ? [['Item', 'Part #', 'Qty', 'MSRP', 'Unit Price', 'Total', ...complianceCols]]
           : [['Item', 'Part #', 'Qty', 'Unit Price', 'Total', ...complianceCols]]
       const complianceRow = (item) => showCompliance ? [item.lead_time || '—', item.country_of_origin || '—', item.berry_compliance || '—'] : []
       const pdfRow = (item) => isLumpSum
         ? [item.item_name, item.part_number_sku || '—', item.quantity, ...complianceRow(item)]
+        : tierPdf
+          ? [item.item_name, item.part_number_sku || '—', item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtPct(item), fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
         : showMsrpCol
           ? [item.item_name, item.part_number_sku || '—', item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
           : [item.item_name, item.part_number_sku || '—', item.quantity, fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
-      const emptyFiller = isLumpSum ? 1 : showMsrpCol ? 4 : 3
+      const emptyFiller = isLumpSum ? 1 : tierPdf ? 5 : showMsrpCol ? 4 : 3
       const pdfFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Section Total', fmtMoney(total)]]
       const pdfMatFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Materials Total', fmtMoney(total)]]
       const tableStyles = { theme: freshPdfStriped ? 'striped' : 'plain', headStyles: { fillColor: hdrFill, textColor: hdrText }, footStyles: { fillColor: hdrFill, textColor: hdrText, fontStyle: 'bold' }, alternateRowStyles: freshPdfStriped ? { fillColor: [245, 245, 245] } : { fillColor: [255, 255, 255] }, styles: { fontSize: 9 }, showFoot: 'lastPage' }
@@ -4305,6 +4387,11 @@ const analyzeDrawing = async () => {
           emailOpenData={emailOpenData}
         />
 
+        {orgType === 'manufacturer' && tiers.length > 0 && (
+          <PartnerPricingBar key={`${partnerPricing.deal_reg_number}|${partnerPricing.deal_reg_points}`} tiers={tiers} pricing={partnerPricing} clientTierId={clientTierId} activeTier={activeTier}
+            canEdit={canEdit} hasItems={lineItems.length > 0} onSave={savePartnerPricing} onReprice={repriceToTier} />
+        )}
+
         {(lineItems.length > 0 || editingBOM || canEdit) && <BomSection
           proposalId={id}
           proposal={proposal}
@@ -4376,7 +4463,7 @@ const analyzeDrawing = async () => {
           onLoadTemplate={openTemplatePicker}
           onMoveLineToSection={(i) => { setMoveLineIndex(i); setMoveType('move'); setShowMoveModal(true) }}
           fmt={fmt}
-          featureMsrp={features.msrp}
+          featureMsrp={features.msrp || !!activeTier}
           featureComplianceFields={features.complianceFields && !!proposal?.show_compliance}
           canEdit={canEdit}
           onSaveLinePrice={saveLinePrice}
@@ -4494,7 +4581,7 @@ const analyzeDrawing = async () => {
 
       </div>
 
-      {showCatalogSearch && <CatalogSearch orgId={proposal?.org_id} onAdd={addFromCatalog} onClose={() => setShowCatalogSearch(false)} />}
+      {showCatalogSearch && <CatalogSearch orgId={proposal?.org_id} tier={activeTier} extraPoints={dealRegPoints} onAdd={addFromCatalog} onClose={() => setShowCatalogSearch(false)} />}
 
       {showRFQModal && <RFQModal lineItems={rfqItems} rfqVendorData={rfqVendorData} setRfqVendorData={setRfqVendorData} sendingRFQs={sendingRFQs} onSend={sendAllRFQs} onClose={() => setShowRFQModal(false)} />}
 

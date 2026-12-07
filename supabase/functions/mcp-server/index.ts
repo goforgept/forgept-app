@@ -308,7 +308,7 @@ const TOOLS = [
   },
   {
     name: "search_products",
-    description: "Search products by name, part number, manufacturer, or category: the org's product library, its enabled price-sheet catalogs, and (for manufacturers) its own product catalog with MSRP, dealer and distributor prices",
+    description: "Search products by name, part number, manufacturer, or category: the org's product library, its enabled price-sheet catalogs, and (for manufacturers) its own product catalog with MSRP and partner tier prices",
     inputSchema: {
       type: "object",
       properties: {
@@ -410,6 +410,14 @@ const TOOLS = [
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+/** A manufacturer partner tier's % off MSRP for a product category (category override, else the tier default). */
+function tierDiscount(tier: any, category: string | null): number {
+  const cats = tier?.category_discounts || {}
+  const key = Object.keys(cats).find(k => k.trim().toLowerCase() === (category || '').trim().toLowerCase())
+  const pct = key != null && Number.isFinite(Number(cats[key])) ? Number(cats[key]) : (Number(tier?.default_discount_percent) || 0)
+  return Math.min(100, Math.max(0, pct))
+}
+
 async function findProposalByCompany(supabase: any, orgId: string, company: string, includeWonLost = false): Promise<any> {
   // Prefer proposals linked via client_id FK so the client record stays connected
   const { data: client } = await supabase.from("clients")
@@ -493,6 +501,9 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
         .select("id, company, client_name, email, phone, address, city, state, website, linkedin_url, notes")
         .eq("org_id", orgId).ilike("company", `%${input.company}%`).limit(1).maybeSingle()
       if (!client) return { error: `No client found matching "${input.company}".` }
+      // Manufacturer partner tier (separate query: the column only exists once tiers are set up)
+      const { data: tierRow, error: tierErr } = await supabase.from("clients").select("pricing_tier_id, pricing_tiers(name)").eq("id", client.id).maybeSingle()
+      if (!tierErr && tierRow?.pricing_tier_id) Object.assign(client, { pricing_tier_id: tierRow.pricing_tier_id, partner_tier: tierRow.pricing_tiers?.name || null })
       const { data: contacts } = await supabase.from("client_contacts")
         .select("full_name, title, email, phone, linkedin_url, is_primary")
         .eq("org_id", orgId).eq("client_id", client.id)
@@ -1080,27 +1091,39 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
 
       // 4. A manufacturer's own catalog (Catalog page): their products and price levels
       let ownResults: any[] = []
+      let ownTiers: any[] = []
       if (orgRow?.org_type === "manufacturer") {
         const safe = input.query ? `%${String(input.query).replace(/[,()]/g, " ")}%` : null
         let ownQuery = supabase.from("products")
-          .select("name, part_number, description, category, unit, msrp, dealer_price, distributor_price, your_cost, default_markup_percent")
+          .select("*")
           .eq("org_id", orgId).eq("active", true).order("name").limit(50)
         if (safe) ownQuery = ownQuery.or(`name.ilike.${safe},part_number.ilike.${safe},description.ilike.${safe},category.ilike.${safe}`)
         if (input.category) ownQuery = ownQuery.ilike("category", `%${input.category}%`)
-        const { data: own } = await ownQuery
+        const [{ data: own }, tiersRes] = await Promise.all([
+          ownQuery,
+          supabase.from("pricing_tiers").select("id, name, default_discount_percent, category_discounts").eq("org_id", orgId).order("sort_order"),
+        ])
+        ownTiers = tiersRes.error ? [] : (tiersRes.data || [])
         const money = (v: any) => v != null ? `$${Number(v).toFixed(2)}` : null
-        // Same price the app uses when adding from the Catalog: cost + the product's default markup (35% if unset)
         ownResults = (own || []).map((p: any) => {
           const markup = Number(p.default_markup_percent) || 35
           const cost = Number(p.your_cost) || 0
+          const msrp = Number(p.msrp) || 0
+          // Partner tier prices: MSRP less the tier's discount (per category where set); MSRP-only products aren't discounted
+          const tier_prices: Record<string, string> = {}
+          if (msrp > 0) for (const t of ownTiers) {
+            const pct = p.discountable === false ? 0 : tierDiscount(t, p.category)
+            tier_prices[t.name] = `${money(msrp * (1 - pct / 100))} (${pct}% off MSRP)`
+          }
           return {
             name: p.name, part_number: p.part_number || null,
             manufacturer: orgRow?.name || null, category: p.category || null,
             description: p.description || null, unit: p.unit || null,
-            msrp: money(p.msrp), dealer_price: money(p.dealer_price), distributor_price: money(p.distributor_price),
+            msrp: money(p.msrp),
             your_cost: money(p.your_cost),
             markup_percent: markup,
             customer_price: cost > 0 ? money(cost * (1 + markup / 100)) : null,
+            ...(ownTiers.length ? { tier_prices, discountable: p.discountable !== false } : {}),
             source: "own catalog",
           }
         })
@@ -1109,7 +1132,10 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       const all = [...ownResults, ...libResults, ...catResults]
       return {
         total: all.length,
-        ...(ownResults.length ? { pricing_note: "Items with source 'own catalog' are this company's own products. When adding them to a proposal, use your_cost as the cost and customer_price as the price (cost plus the product's default markup, the same as the app), unless the user asks for MSRP, dealer or distributor pricing." } : {}),
+        ...(ownResults.length ? { pricing_note: ownTiers.length
+          ? "Items with source 'own catalog' are this company's own products, sold to partners at tier prices. When quoting a partner, use the price for that partner's tier from tier_prices (a client's pricing_tier_id matches an id in partner_tiers) and your_cost as the cost. If the partner has no tier, use MSRP."
+          : "Items with source 'own catalog' are this company's own products. When adding them to a proposal, use your_cost as the cost and customer_price as the price (cost plus the product's default markup, the same as the app), unless the user asks for MSRP pricing." } : {}),
+        ...(ownTiers.length ? { partner_tiers: ownTiers.map((t: any) => ({ id: t.id, name: t.name, default_discount_percent: t.default_discount_percent, category_discounts: t.category_discounts || {} })) } : {}),
         products: all,
       }
     }

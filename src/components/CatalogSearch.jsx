@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { priceCatalogProduct } from '../lib/pricingTiers'
 
-export default function CatalogSearch({ orgId, onAdd, onClose }) {
+export default function CatalogSearch({ orgId, onAdd, onClose, tier = null, extraPoints = 0 }) {
   const [products, setProducts] = useState([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -31,9 +32,8 @@ export default function CatalogSearch({ orgId, onAdd, onClose }) {
   })
 
   const handleAdd = (product) => {
-    const markup = product.default_markup_percent || 35
-    const cost = product.your_cost || 0
-    const customerPrice = cost > 0 ? (cost * (1 + markup / 100)).toFixed(2) : ''
+    // With a partner tier: MSRP less the tier discount. Without one: cost plus markup.
+    const priced = priceCatalogProduct(product, tier, extraPoints)
     onAdd({
       item_name: product.name,
       part_number_sku: product.part_number || '',
@@ -41,10 +41,11 @@ export default function CatalogSearch({ orgId, onAdd, onClose }) {
       unit: product.unit || 'ea',
       category: product.category || '',
       vendor: '',
-      your_cost_unit: cost ? String(cost) : '',
-      markup_percent: String(markup),
-      customer_price_unit: customerPrice,
-      pricing_status: cost > 0 ? 'Confirmed' : 'Needs Pricing'
+      your_cost_unit: priced.your_cost_unit,
+      markup_percent: priced.markup_percent,
+      customer_price_unit: priced.customer_price_unit,
+      msrp_unit: priced.msrp_unit,
+      pricing_status: priced.pricing_status,
     })
   }
 
@@ -54,7 +55,10 @@ export default function CatalogSearch({ orgId, onAdd, onClose }) {
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
       <div className="bg-fp-card rounded-2xl w-full max-w-2xl max-h-[80vh] flex flex-col">
         <div className="flex justify-between items-center px-6 py-4 border-b border-fp-border">
-          <h3 className="text-fp-text font-bold text-lg">Add from Catalog</h3>
+          <div>
+            <h3 className="text-fp-text font-bold text-lg">Add from Catalog</h3>
+            {tier && <p className="text-fp-muted text-xs">Pricing at {tier.name}{extraPoints ? ` + ${extraPoints} pts registered deal` : ''}</p>}
+          </div>
           <button onClick={onClose} className="text-fp-muted hover:text-fp-text transition-colors">✕</button>
         </div>
 
@@ -94,7 +98,9 @@ export default function CatalogSearch({ orgId, onAdd, onClose }) {
                     )}
                     <div className="flex gap-4 mt-1">
                       {product.msrp && <span className="text-fp-muted text-xs">MSRP {fmt(product.msrp)}</span>}
-                      {product.dealer_price && <span className="text-fp-muted text-xs">Dealer {fmt(product.dealer_price)}</span>}
+                      {tier && product.msrp > 0 && (() => { const pr = priceCatalogProduct(product, tier, extraPoints); return (
+                        <span className="text-fp-text text-xs font-semibold">{tier.name} {fmt(pr.customer_price_unit)}{pr.discount_percent ? ` (${pr.discount_percent}% off)` : ' (MSRP only)'}</span>
+                      ) })()}
                       {product.your_cost && <span className="text-[#C8622A] text-xs font-semibold">Cost {fmt(product.your_cost)}</span>}
                     </div>
                   </div>

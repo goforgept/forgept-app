@@ -10,6 +10,7 @@ export default function SignProposal() {
   const { token } = useParams()
   const [proposal, setProposal] = useState(null)
   const [lineItems, setLineItems] = useState([])
+  const [partnerPricing, setPartnerPricing] = useState(null)  // manufacturer partner quotes: { tier_name, deal_reg_number, deal_reg_points }
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [signerName, setSignerName] = useState('')
@@ -49,6 +50,7 @@ export default function SignProposal() {
     setMonitoringAccepted(monArr.map((_, i) => savedAcc.monitoring ? savedAcc.monitoring[i] !== false : true))
 
     setLineItems(res.items || [])
+    setPartnerPricing(res.partnerPricing || null)
     setSections(res.sections || [])
     setProposalLocations(res.locations || [])
 
@@ -136,9 +138,22 @@ export default function SignProposal() {
       doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
       doc.text('Materials & Pricing', 14, yPos); yPos += 5
       const isLumpSum = prop.hide_material_prices || prop.lump_sum_pricing
-      const signHead = isLumpSum ? [['Item', 'Part #', 'Qty']] : [['Item', 'Part #', 'Qty', 'Unit Price', 'Total']]
+      const tierPdf = !isLumpSum && partnerPricing
+      if (tierPdf) {
+        const reg = partnerPricing.deal_reg_number || partnerPricing.deal_reg_points
+          ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${partnerPricing.deal_reg_points ? ` (+${partnerPricing.deal_reg_points}% off MSRP)` : ''}`
+          : ''
+        doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(80, 80, 80)
+        doc.text(`Partner tier: ${partnerPricing.tier_name}${reg}`, 14, yPos); yPos += 5
+      }
+      const money = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+      const disc = (i) => { const m = parseFloat(i.msrp_unit), p = parseFloat(i.customer_price_unit); return m > 0 && Number.isFinite(p) ? `${Math.round((1 - p / m) * 1000) / 10}%` : '—' }
+      const signHead = isLumpSum ? [['Item', 'Part #', 'Qty']]
+        : tierPdf ? [['Item', 'Part #', 'Qty', 'MSRP', 'Discount', 'Your Cost', 'Total']]
+        : [['Item', 'Part #', 'Qty', 'Unit Price', 'Total']]
       const signRow = (i) => isLumpSum
         ? [i.item_name, i.part_number_sku || '—', i.quantity]
+        : tierPdf ? [i.item_name, i.part_number_sku || '—', i.quantity, i.msrp_unit ? money(i.msrp_unit) : '—', disc(i), money(i.customer_price_unit), money(i.customer_price_total)]
         : [i.item_name, i.part_number_sku || '—', i.quantity, `$${(i.customer_price_unit || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, `$${(i.customer_price_total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]
       const signStyles = { headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage' }
 
@@ -217,7 +232,7 @@ export default function SignProposal() {
         }
         yPos += 4
       } else {
-        autoTable(doc, { startY: yPos, head: signHead, body: items.map(signRow), foot: isLumpSum ? [['', 'Materials Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]] : [['', '', '', 'Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], ...signStyles })
+        autoTable(doc, { startY: yPos, head: signHead, body: items.map(signRow), foot: isLumpSum ? [['', 'Materials Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]] : [[...(tierPdf ? ['', ''] : []), '', '', '', 'Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], ...signStyles })
       }
     }
 

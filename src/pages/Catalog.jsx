@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import * as XLSX from 'xlsx'
+import PricingTiersModal from '../components/PricingTiersModal'
 
 const emptyForm = {
   name: '', part_number: '', description: '', category: '',
-  unit: 'ea', msrp: '', dealer_price: '', distributor_price: '',
-  your_cost: '', default_markup_percent: '35'
+  unit: 'ea', msrp: '', your_cost: '', default_markup_percent: '35', discountable: true,
 }
 
 export default function Catalog({ isAdmin, featureProposals = true, featureCRM = false }) {
@@ -25,6 +25,7 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
   const [editForm, setEditForm] = useState(emptyForm)
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState(null)
+  const [showTiers, setShowTiers] = useState(false)
 
   useEffect(() => { fetchData() }, [])
 
@@ -55,8 +56,6 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
       ...form,
       org_id: orgId,
       msrp: parseFloat(form.msrp) || null,
-      dealer_price: parseFloat(form.dealer_price) || null,
-      distributor_price: parseFloat(form.distributor_price) || null,
       your_cost: parseFloat(form.your_cost) || null,
       default_markup_percent: parseFloat(form.default_markup_percent) || 35,
     })
@@ -72,8 +71,6 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
     const { error } = await supabase.from('products').update({
       ...editForm,
       msrp: parseFloat(editForm.msrp) || null,
-      dealer_price: parseFloat(editForm.dealer_price) || null,
-      distributor_price: parseFloat(editForm.distributor_price) || null,
       your_cost: parseFloat(editForm.your_cost) || null,
       default_markup_percent: parseFloat(editForm.default_markup_percent) || 35,
     }).eq('id', id)
@@ -89,8 +86,8 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
   }
 
   const downloadTemplate = () => {
-    const headers = ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Dealer Price', 'Distributor Price', 'Your Cost', 'Default Markup %']
-    const example = ['Example Product', 'SKU-001', 'Product description', 'Electrical', 'ea', '100.00', '75.00', '65.00', '50.00', '35']
+    const headers = ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Your Cost', 'Default Markup %', 'Discountable']
+    const example = ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', '50.00', '35', 'Yes']
     const ws = XLSX.utils.aoa_to_sheet([headers, example])
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Catalog')
@@ -124,8 +121,8 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
         category: r['Category'] || r['category'] || '',
         unit: r['Unit'] || r['unit'] || 'ea',
         msrp: parseFloat(clean(r['MSRP'] || r['msrp'])) || null,
-        dealer_price: parseFloat(clean(r['Dealer Price'] || r['dealer_price'])) || null,
-        distributor_price: parseFloat(clean(r['Distributor Price'] || r['distributor_price'])) || null,
+        // Blank = discountable; "No"/"N"/"False" = always sells at MSRP (training, services)
+        discountable: !/^(no|n|false|0)$/i.test(String(r['Discountable'] ?? r['discountable'] ?? '').trim()),
         your_cost: parseFloat(clean(r['Your Cost'] || r['your_cost'])) || null,
         default_markup_percent: parseFloat(clean(r['Default Markup %'] || r['default_markup_percent'])) || 35,
         active: true
@@ -163,8 +160,6 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
     ['category', 'Category', false],
     ['unit', 'Unit', false],
     ['msrp', 'MSRP', false],
-    ['dealer_price', 'Dealer Price', false],
-    ['distributor_price', 'Distributor Price', false],
     ['your_cost', 'Your Cost', false],
     ['default_markup_percent', 'Default Markup %', false],
   ]
@@ -179,7 +174,10 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
             <h2 className="text-fp-text text-2xl font-bold">Product Catalog</h2>
             <p className="text-fp-muted text-sm mt-0.5">{products.length} products</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 flex-wrap justify-end">
+            <button onClick={() => setShowTiers(true)} className="bg-fp-inset text-fp-text px-4 py-2 rounded-lg text-sm hover:bg-fp-hover transition-colors">
+              Partner Tiers
+            </button>
             <button onClick={downloadTemplate} className="bg-fp-inset text-fp-text px-4 py-2 rounded-lg text-sm hover:bg-fp-hover transition-colors">
               ↓ Template
             </button>
@@ -208,6 +206,10 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                 </div>
               ))}
             </div>
+            <label className="flex items-center gap-2 text-fp-text text-sm mb-4 cursor-pointer">
+              <input type="checkbox" checked={form.discountable !== false} onChange={e => setForm(prev => ({ ...prev, discountable: e.target.checked }))} />
+              Partner tier discounts apply <span className="text-fp-muted text-xs">(untick for training, services or anything always sold at MSRP)</span>
+            </label>
             <button onClick={handleAdd} disabled={saving || !form.name}
               className="bg-fp-brand text-white px-6 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors disabled:opacity-50">
               {saving ? 'Saving...' : 'Save Product'}
@@ -250,7 +252,7 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-fp-border">
-                    {['Name', 'Part #', 'Category', 'Unit', 'MSRP', 'Dealer', 'Your Cost', 'Markup %', ''].map(h => (
+                    {['Name', 'Part #', 'Category', 'Unit', 'MSRP', 'Your Cost', 'Markup %', 'Discountable', ''].map(h => (
                       <th key={h} className="text-fp-muted text-left py-2 pr-4 font-normal text-xs">{h}</th>
                     ))}
                   </tr>
@@ -259,12 +261,15 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                   {filtered.map(p => (
                     editingId === p.id ? (
                       <tr key={p.id} className="border-b border-fp-border/30">
-                        {['name', 'part_number', 'category', 'unit', 'msrp', 'dealer_price', 'your_cost', 'default_markup_percent'].map(field => (
+                        {['name', 'part_number', 'category', 'unit', 'msrp', 'your_cost', 'default_markup_percent'].map(field => (
                           <td key={field} className="pr-2 py-1">
                             <input type="text" value={editForm[field]} onChange={e => setEditForm(prev => ({ ...prev, [field]: e.target.value }))}
                               className="w-full bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
                           </td>
                         ))}
+                        <td className="pr-2 py-1 text-center">
+                          <input type="checkbox" aria-label="Discountable" checked={editForm.discountable !== false} onChange={e => setEditForm(prev => ({ ...prev, discountable: e.target.checked }))} />
+                        </td>
                         <td className="py-1">
                           <div className="flex gap-2">
                             <button onClick={() => handleEdit(p.id)} className="text-[#C8622A] hover:text-fp-text text-xs transition-colors">Save</button>
@@ -279,12 +284,12 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                         <td className="text-fp-muted py-3 pr-4">{p.category || '—'}</td>
                         <td className="text-fp-muted py-3 pr-4">{p.unit || 'ea'}</td>
                         <td className="text-fp-text py-3 pr-4">{fmt(p.msrp)}</td>
-                        <td className="text-fp-text py-3 pr-4">{fmt(p.dealer_price)}</td>
                         <td className="text-[#C8622A] py-3 pr-4 font-semibold">{fmt(p.your_cost)}</td>
                         <td className="text-fp-muted py-3 pr-4">{p.default_markup_percent ? `${p.default_markup_percent}%` : '—'}</td>
+                        <td className="py-3 pr-4 text-xs">{p.discountable === false ? <span className="text-yellow-400">MSRP only</span> : <span className="text-fp-muted">Yes</span>}</td>
                         <td className="py-3">
                           <div className="flex gap-3">
-                            <button onClick={() => { setEditingId(p.id); setEditForm({ name: p.name, part_number: p.part_number || '', description: p.description || '', category: p.category || '', unit: p.unit || 'ea', msrp: p.msrp || '', dealer_price: p.dealer_price || '', distributor_price: p.distributor_price || '', your_cost: p.your_cost || '', default_markup_percent: p.default_markup_percent || '35' }) }}
+                            <button onClick={() => { setEditingId(p.id); setEditForm({ name: p.name, part_number: p.part_number || '', description: p.description || '', category: p.category || '', unit: p.unit || 'ea', msrp: p.msrp || '', your_cost: p.your_cost || '', default_markup_percent: p.default_markup_percent || '35', discountable: p.discountable !== false }) }}
                               className="text-fp-muted hover:text-fp-text text-xs transition-colors">Edit</button>
                             <button onClick={() => handleDelete(p.id)} className="text-fp-muted hover:text-red-400 text-xs transition-colors">Delete</button>
                           </div>
@@ -298,6 +303,7 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
           )}
         </div>
       </div>
+      {showTiers && <PricingTiersModal orgId={orgId} isAdmin={isAdmin} categories={categories} onClose={() => setShowTiers(false)} />}
     </div>
   )
 }
