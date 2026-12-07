@@ -69,6 +69,12 @@ function withPermission(links) {
   return links.map(l => ({ ...l, permission: NAV_PERMISSION_MAP[l.path] || null }))
 }
 
+// Service agreements/monitoring orgs get "Contracts"; manufacturers without them track recurring items as "Subscriptions"
+const contractsLink = (orgType, featureSla, featureMonitoring) =>
+  (featureSla || featureMonitoring) ? [{ label: 'Contracts', path: '/contracts', icon: '📋' }]
+    : orgType === 'manufacturer' ? [{ label: 'Subscriptions', path: '/contracts', icon: '🔁' }]
+    : []
+
 const NAV_GROUPS_ADMIN = (featureProposals, featureCRM, featurePurchaseOrders, featureInvoices, orgType, featureSla, featureMonitoring, featureDrawingTool, featureInventory) => [
   {
     key: 'sales',
@@ -108,7 +114,7 @@ const NAV_GROUPS_ADMIN = (featureProposals, featureCRM, featurePurchaseOrders, f
         { label: 'Catalog', path: '/catalog', icon: '📚' },
         { label: 'Orders', path: '/orders', icon: '🛒' },
       ] : []),
-      ...((featureSla || featureMonitoring) ? [{ label: 'Contracts', path: '/contracts', icon: '📋' }] : []),
+      ...contractsLink(orgType, featureSla, featureMonitoring),
     ].filter(l => l))
   },
   {
@@ -243,7 +249,7 @@ const NAV_GROUPS_REP = (featureProposals, featureCRM, featureInvoices, orgType, 
         { label: 'Catalog', path: '/catalog', icon: '📚' },
         { label: 'Orders', path: '/orders', icon: '🛒' },
       ] : []),
-      ...((featureSla || featureMonitoring) ? [{ label: 'Contracts', path: '/contracts', icon: '📋' }] : []),
+      ...contractsLink(orgType, featureSla, featureMonitoring),
     ].filter(l => l))
   },
   {

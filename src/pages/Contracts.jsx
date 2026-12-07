@@ -9,11 +9,14 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
   const navigate = useNavigate()
   const { profile } = useProfile()
   const { canWrite } = usePermissions()
+  // Manufacturers without service agreements/monitoring only have recurring proposal items: show them as "Subscriptions"
+  const subscriptionsOnly = profile?.organizations?.org_type === 'manufacturer' && !featureSla && !featureMonitoring
   const [contracts, setContracts] = useState([])
   const [recurringItems, setRecurringItems] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
-  const [activeTab, setActiveTab] = useState('contracts')
+  const [activeTab, setActiveTab] = useState(subscriptionsOnly ? 'recurring' : 'contracts')
+  useEffect(() => { if (subscriptionsOnly) setActiveTab(t => t === 'contracts' ? 'recurring' : t) }, [subscriptionsOnly])
   const [filterType, setFilterType] = useState('all')
   const [filterStatus, setFilterStatus] = useState('all')
   const [editContract, setEditContract] = useState(null)
@@ -245,7 +248,12 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
       next_invoice_date: editRecurringForm.next_invoice_date || null,
       auto_invoice: editRecurringForm.auto_invoice,
     }
-    await supabase.from('bom_line_items').update(updates).eq('id', editRecurring.id)
+    const { data: saved, error } = await supabase.from('bom_line_items').update(updates).eq('id', editRecurring.id).select('id')
+    if (error || !saved?.length) {
+      setSavingRecurring(false)
+      alert(`Not saved: ${error?.message || "you don't have permission to edit this item."}`)
+      return
+    }
     setRecurringItems(prev => prev.map(r => r.id === editRecurring.id ? { ...r, ...updates } : r))
     setSavingRecurring(false)
     setEditRecurring(null)
@@ -457,8 +465,8 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
           {/* Header */}
           <div className="flex justify-between items-center mb-6">
             <div>
-              <h1 className="text-fp-text text-2xl font-bold">Contracts</h1>
-              <p className="text-fp-muted text-sm mt-0.5">Service agreements and recurring billing</p>
+              <h1 className="text-fp-text text-2xl font-bold">{subscriptionsOnly ? 'Subscriptions' : 'Contracts'}</h1>
+              <p className="text-fp-muted text-sm mt-0.5">{subscriptionsOnly ? 'Recurring items from won proposals: renewals and billing' : 'Service agreements and recurring billing'}</p>
             </div>
           </div>
 
@@ -503,11 +511,13 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
           </div>
 
           {/* Summary counts */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+          <div className={`grid grid-cols-2 ${subscriptionsOnly ? '' : 'md:grid-cols-4'} gap-4 mb-6`}>
             {[
-              { label: 'Contracts', value: contracts.length, color: 'text-fp-text' },
-              { label: 'Active', value: contracts.filter(c => c.status === 'Active').length, color: 'text-green-400' },
-              { label: 'Recurring Items', value: recurringItems.length, color: 'text-[#C8622A]' },
+              ...(subscriptionsOnly ? [] : [
+                { label: 'Contracts', value: contracts.length, color: 'text-fp-text' },
+                { label: 'Active', value: contracts.filter(c => c.status === 'Active').length, color: 'text-green-400' },
+              ]),
+              { label: subscriptionsOnly ? 'Subscriptions' : 'Recurring Items', value: recurringItems.length, color: 'text-[#C8622A]' },
               { label: 'Auto Invoice On', value: [...contracts.filter(c => c.auto_invoice), ...recurringItems.filter(r => r.auto_invoice)].length, color: 'text-blue-400' },
             ].map(s => (
               <div key={s.label} className="bg-fp-card rounded-xl p-4">
@@ -585,13 +595,15 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
 
           {/* Tabs */}
           <div className="flex gap-1 bg-fp-card rounded-xl p-1 w-fit mb-5">
+            {!subscriptionsOnly && (
             <button onClick={() => setActiveTab('contracts')}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${activeTab === 'contracts' ? 'bg-fp-brand text-white' : 'text-fp-muted hover:text-fp-text'}`}>
               Service Contracts
             </button>
+            )}
             <button onClick={() => setActiveTab('recurring')}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${activeTab === 'recurring' ? 'bg-fp-brand text-white' : 'text-fp-muted hover:text-fp-text'}`}>
-              Recurring Items {recurringItems.length > 0 && <span className="ml-1.5 bg-fp-inset text-fp-muted text-xs px-1.5 py-0.5 rounded-full">{recurringItems.length}</span>}
+              {subscriptionsOnly ? 'Subscriptions' : 'Recurring Items'} {recurringItems.length > 0 && <span className="ml-1.5 bg-fp-inset text-fp-muted text-xs px-1.5 py-0.5 rounded-full">{recurringItems.length}</span>}
             </button>
             <button onClick={() => setActiveTab('clients')}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition-colors ${activeTab === 'clients' ? 'bg-fp-brand text-white' : 'text-fp-muted hover:text-fp-text'}`}>
@@ -730,8 +742,8 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
           {/* Recurring BOM Items tab */}
           {activeTab === 'recurring' && (displayRecurring.length === 0 ? (
             <div className="bg-fp-card rounded-xl p-12 text-center">
-              <p className="text-fp-muted text-lg mb-1">No recurring items</p>
-              <p className="text-fp-muted text-sm">Mark BOM line items as recurring when closing a deal as Won.</p>
+              <p className="text-fp-muted text-lg mb-1">{subscriptionsOnly ? 'No subscriptions yet' : 'No recurring items'}</p>
+              <p className="text-fp-muted text-sm">Mark proposal line items as recurring, then set the renewal date when the deal is Won.</p>
             </div>
           ) : (
             <div className="bg-fp-card rounded-xl overflow-x-auto">

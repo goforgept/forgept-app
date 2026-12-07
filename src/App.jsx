@@ -269,7 +269,7 @@ function App() {
             <Route path="/integrations/microsoft/callback" element={<MicrosoftCallback />} />
             <Route path="/reports" element={<PermRoute area="reports"><Reports {...sharedProps} /></PermRoute>} />
             <Route path="/product-library" element={<PermRoute area="productLibrary"><ProductLibrary {...sharedProps} /></PermRoute>} />
-            {(features.sla || features.monitoring) && <Route path="/contracts" element={<Contracts {...sharedProps} />} />}
+            {(features.sla || features.monitoring || profile?.organizations?.org_type === 'manufacturer') && <Route path="/contracts" element={<Contracts {...sharedProps} />} />}
             <Route path="/designer" element={<DesignerProjects {...sharedProps} />} />
             <Route path="/designer/:proposalId" element={<Designer {...sharedProps} />} />
             {features.drawingTool && <Route path="/sld" element={<SLDProjects {...sharedProps} />} />}
