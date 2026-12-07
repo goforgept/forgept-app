@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { savePdf } from '../nativeDownload'
 import { useParams } from 'react-router-dom'
-import { supabase } from '../supabase'
+import { publicLink } from '../lib/publicLink'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { RichTextDisplay, htmlToPlain, renderHtmlToPdf } from '../components/proposal/RichTextEditor'
@@ -30,13 +30,10 @@ export default function SignProposal() {
   const fetchProposal = async () => {
     if (!token) { setError('Invalid signing link.'); setLoading(false); return }
 
-    const { data, error: fetchError } = await supabase
-      .from('proposals')
-      .select('id, proposal_name, company, client_name, client_email, scope_of_work, proposal_value, total_gross_margin_percent, labor_items, signature_name, signature_at, signing_token, org_id, lump_sum_pricing, hide_material_prices, hide_labor_breakdown, tax_rate, tax_exempt, signed_pdf_url, sla_contracts, monitoring_contracts, sla_contract, monitoring_contract, contract_acceptance, show_warranty, warranty_text, warranty_template_id, show_terms, terms_text')
-      .eq('signing_token', token)
-      .single()
-
-    if (fetchError || !data) { setError('This signing link is invalid or has expired.'); setLoading(false); return }
+    // Loaded through the server, which checks the signing link
+    const { ok, data: res } = await publicLink('sign_load', token)
+    const data = res?.proposal
+    if (!ok || !data) { setError(res?.error || 'This signing link is invalid or has expired.'); setLoading(false); return }
 
     if (data.signature_name && data.signature_at) {
       setSigned(true); setSignedAt(data.signature_at); setSignerName(data.signature_name)
@@ -51,35 +48,14 @@ export default function SignProposal() {
     setSlaAccepted(slaArr.map((_, i) => savedAcc.sla ? savedAcc.sla[i] !== false : true))
     setMonitoringAccepted(monArr.map((_, i) => savedAcc.monitoring ? savedAcc.monitoring[i] !== false : true))
 
-    const { data: items } = await supabase
-      .from('bom_line_items')
-      .select('id, item_name, part_number_sku, quantity, unit, customer_price_unit, customer_price_total, section_id')
-      .eq('proposal_id', data.id)
-    setLineItems(items || [])
+    setLineItems(res.items || [])
+    setSections(res.sections || [])
+    setProposalLocations(res.locations || [])
 
-    const { data: sectionData } = await supabase
-      .from('proposal_sections')
-      .select('*')
-      .eq('proposal_id', data.id)
-      .order('sort_order', { ascending: true })
-    setSections(sectionData || [])
-
-    const { data: locData } = await supabase
-      .from('proposal_locations')
-      .select('*')
-      .eq('proposal_id', data.id)
-      .order('sort_order', { ascending: true })
-    setProposalLocations(locData || [])
-
-    if (data.org_id) {
-      const [{ data: orgProf }, { data: orgRow }] = await Promise.all([
-        supabase.from('profiles').select('terms_and_conditions, about_us, company_name, logo_url, primary_color').eq('org_id', data.org_id).limit(1).single(),
-        supabase.from('organizations').select('warranty_templates').eq('id', data.org_id).single(),
-      ])
-      const effectiveTermsText = data.show_terms !== false ? (data.terms_text || orgProf?.terms_and_conditions || '') : ''
-      if (effectiveTermsText) setTerms(effectiveTermsText)
-      setOrgProfile({ ...(orgProf || {}), warranty_templates: orgRow?.warranty_templates || [] })
-    }
+    const orgProf = res.orgProfile || {}
+    const effectiveTermsText = data.show_terms !== false ? (data.terms_text || orgProf.terms_and_conditions || '') : ''
+    if (effectiveTermsText) setTerms(effectiveTermsText)
+    setOrgProfile({ ...orgProf, warranty_templates: orgProf.warranty_templates || [] })
     setLoading(false)
   }
 
@@ -490,38 +466,24 @@ export default function SignProposal() {
     if (!signerName.trim()) return
     setSigning(true)
     try {
-      let clientIp = 'unknown'
-      try { const r = await fetch('https://api.ipify.org?format=json'); const d = await r.json(); clientIp = d.ip || 'unknown' } catch (e) {}
-
       const now = new Date().toISOString()
+      const acceptance = { sla: slaAccepted, monitoring: monitoringAccepted }
 
-      // Generate and upload signed PDF
-      let signedPdfUrl = null
+      // The signed copy is built here and stored by the server (non-fatal if it fails)
+      let pdfBase64 = null
       try {
-        const acceptance = { sla: slaAccepted, monitoring: monitoringAccepted }
         const doc = await generateSignedPDF(signerName.trim(), now, lineItems, proposal, orgProfile, sections, acceptance)
-        const pdfBlob = doc.output('blob')
-        const fileName = `${proposal.id}/signed-${Date.now()}.pdf`
-        const { uploadToR2, getR2Url, BUCKETS } = await import('../r2')
-        await uploadToR2(fileName, pdfBlob, 'application/pdf', BUCKETS.DOCUMENTS)
-        signedPdfUrl = fileName // store path not URL
+        pdfBase64 = doc.output('datauristring').split(',')[1]
       } catch (pdfErr) { console.error('PDF generation error (non-fatal):', pdfErr) }
 
-      const { error: updateError } = await supabase.from('proposals').update({
-        signature_name: signerName.trim(), signature_at: now, signature_ip: clientIp, status: 'Won',
-        contract_acceptance: { sla: slaAccepted, monitoring: monitoringAccepted },
-        ...(signedPdfUrl ? { signed_pdf_url: signedPdfUrl } : {})
-      }).eq('signing_token', token)
-
-      if (updateError) throw updateError
-
-      await supabase.from('activities').insert({
-        proposal_id: proposal.id, org_id: proposal.org_id, type: 'note', source: 'system',
-        title: `Proposal signed by ${signerName.trim()} · IP: ${clientIp}${signedPdfUrl ? ' · Signed PDF stored' : ''}`
-      })
-
-      setSigned(true); setSignedAt(now)
-    } catch (e) { alert('Error submitting signature. Please try again.') }
+      // The server records the signer's IP and refuses a second signature
+      const { ok, data: res } = await publicLink('sign_submit', token, { name: signerName.trim(), acceptance, pdfBase64 })
+      if (!ok) {
+        if (res?.signed_at) { setSigned(true); setSignedAt(res.signed_at); setSigning(false); return }
+        throw new Error(res?.error || 'Sign failed')
+      }
+      setSigned(true); setSignedAt(res.signed_at || now)
+    } catch (e) { alert(e?.message && e.message !== 'Sign failed' ? e.message : 'Error submitting signature. Please try again.') }
     setSigning(false)
   }
 

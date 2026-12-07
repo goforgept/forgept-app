@@ -50,6 +50,7 @@ Deno.serve(async (req) => {
 
     let orgId: string | null = null
     let isPublicAccess = false
+    let publicPaths: Set<string> | null = null
 
     if (authHeader) {
       const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -65,25 +66,18 @@ Deno.serve(async (req) => {
       orgId = profile.org_id
 
     } else if (publicToken) {
-      const { data: proposal } = await supabase
-        .from('proposals')
-        .select('org_id')
-        .eq('signing_token', publicToken)
-        .single()
-
-      if (!proposal) {
-        const { data: pkg } = await supabase
-          .from('drawing_packages')
-          .select('org_id')
-          .eq('share_token', publicToken)
-          .single()
-
-        if (!pkg) return unauthorized('Invalid token')
-        orgId = pkg.org_id
-      } else {
-        orgId = proposal.org_id
-      }
-
+      // A shared-drawing link may only read that drawing's own floor plans (checked below).
+      // Looked up with the server key: visitors have no direct database access.
+      const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!)
+      const { data: pkg } = await admin
+        .from('drawing_packages')
+        .select('org_id, proposal_id, share_expires_at')
+        .eq('share_token', publicToken)
+        .maybeSingle()
+      if (!pkg || (pkg.share_expires_at && new Date(pkg.share_expires_at) < new Date())) return unauthorized('Invalid token')
+      const { data: sheets } = await admin.from('drawing_sheets').select('storage_path').eq('proposal_id', pkg.proposal_id)
+      publicPaths = new Set((sheets || []).map((s: { storage_path: string | null }) => s.storage_path).filter(Boolean) as string[])
+      orgId = pkg.org_id
       isPublicAccess = true
     } else {
       return unauthorized()
@@ -109,6 +103,9 @@ Deno.serve(async (req) => {
     if (!path) {
       return new Response(JSON.stringify({ error: 'path required' }), { status: 400, headers: corsHeaders })
     }
+    // No climbing out of the org's folder (URL normalisation would resolve "..")
+    if (path.includes('..') || path.includes('\\') || path.startsWith('/') || path.includes('//')) return forbidden()
+    if (isPublicAccess && (req.method !== 'POST' || !publicPaths?.has(path))) return forbidden()
 
     const bucket = BUCKETS[bucketKey] || 'forgept-floor-plans'
 

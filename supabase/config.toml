@@ -140,3 +140,7 @@ verify_jwt = false
 
 [functions.followup-action]
 verify_jwt = false
+
+[functions.public-link]
+enabled = true
+verify_jwt = false

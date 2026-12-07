@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useParams } from 'react-router-dom'
-import { supabase } from '../supabase'
+import { publicLink } from '../lib/publicLink'
 import { Stage, Layer, Image as KonvaImage, Circle, Group, Text, Rect, Line } from 'react-konva'
 import { useCategoryIcons } from '../components/drawing/useCategoryIcons'
 import PDFWorkerConstructor from 'pdfjs-dist/build/pdf.worker.min.mjs?worker'
@@ -367,91 +367,66 @@ export default function DrawingReview() {
   const [pinInput,      setPinInput]      = useState('')
   const [pinError,      setPinError]      = useState(false)
 
+  // The PIN that unlocked this review; sent with every call so the server can check it
+  const [pin,           setPin]           = useState('')
+  const [needsPin,      setNeedsPin]      = useState(false)
+
   useEffect(() => { load() }, [token])
 
-  const load = async () => {
+  // Everything comes through the server, which checks the link (and PIN) on every call
+  const load = async (pinTry = pin) => {
     setLoading(true); setError(null)
     try {
-      const { data: pkgData, error: pkgErr } = await supabase
-        .from('drawing_packages').select('*').eq('share_token', token).single()
-      if (pkgErr || !pkgData) { setError('This link is invalid or has expired.'); return }
-      if (pkgData.share_expires_at && new Date(pkgData.share_expires_at) < new Date()) {
-        setError('This review link has expired. Please contact the sender for a new link.'); return
+      const { ok, data: res } = await publicLink('review_load', token, { pin: pinTry || undefined })
+      if (res?.needsPin) {
+        setOrgProfile(res.orgProfile || null)
+        setNeedsPin(true)
+        if (res.pinError) { setPinError(true); setPinInput('') }
+        return
       }
+      if (!ok || !res?.pkg) { setError(res?.error || 'This link is invalid or has expired.'); return }
+      setPin(pinTry || '')
+      setNeedsPin(false); setPinVerified(true)
+
+      const pkgData = res.pkg
       setPkg(pkgData)
       setApproved(pkgData.client_approved || false)
 
-      const { data: sheetData } = await supabase
-        .from('drawing_sheets').select('*').eq('proposal_id', pkgData.proposal_id).order('sort_order', { ascending: true })
-
-      const sheetIds = (sheetData || []).map(s => s.id)
+      const sheetData = res.sheets || []
+      const sheetIds = sheetData.map(s => s.id)
       if (sheetIds.length) setActiveSheetId(sheetIds[0])
 
-      const [{ data: placementData }, { data: profileData }, { data: commentData }] = await Promise.all([
-        sheetIds.length
-          ? supabase.from('drawing_placements')
-              .select('*, global_products(id, name, part_number, manufacturer, category, specs)')
-              .in('drawing_sheet_id', sheetIds)
-              .order('created_at', { ascending: true })
-          : Promise.resolve({ data: [] }),
-        // Branding only, looked up by share link (visitors can't read profiles directly)
-        supabase.rpc('share_branding', { p_token: token }).maybeSingle(),
-        supabase.from('drawing_review_comments').select('*').eq('share_token', token).order('created_at', { ascending: true }),
-      ])
-
-      setSheets(sheetData || [])
-      const sorted = (placementData || []).sort((a, b) => {
+      setSheets(sheetData)
+      const sorted = (res.placements || []).sort((a, b) => {
         const ai = sheetIds.indexOf(a.drawing_sheet_id), bi = sheetIds.indexOf(b.drawing_sheet_id)
         if (ai !== bi) return ai - bi
         return new Date(a.created_at) - new Date(b.created_at)
       })
       setPlacements(sorted)
-      setOrgProfile(profileData)
-      setComments(commentData || [])
-      // Load rooms, racks, rack items, components, cable runs in parallel
-      const placementIds = (placementData || []).map(p => p.id)
-      const [
-        { data: roomData },
-        { data: cableData },
-        { data: placementCompData },
-      ] = await Promise.all([
-        supabase.from('rooms').select('id, name, room_type, x, y, drawing_sheet_id, label_scale').eq('proposal_id', pkgData.proposal_id),
-        sheetIds.length ? supabase.from('cable_runs').select('id, cable_type, from_placement_id, to_placement_id, points').in('drawing_sheet_id', sheetIds) : Promise.resolve({ data: [] }),
-        placementIds.length ? supabase.from('placement_components').select('placement_id, component_type, name, quantity').in('placement_id', placementIds) : Promise.resolve({ data: [] }),
-      ])
-      setAllRooms(roomData || [])
-      setRooms((roomData || []).filter(r => ['idf','mdf','headend'].includes(r.room_type)))
-      setCableRunsData(cableData || [])
+      setOrgProfile(res.orgProfile)
+      setComments(res.comments || [])
+
+      const roomData = res.rooms || []
+      setAllRooms(roomData)
+      setRooms(roomData.filter(r => ['idf','mdf','headend'].includes(r.room_type)))
+      setCableRunsData(res.cableRuns || [])
       const pCompMap = {}
-      ;(placementCompData || []).forEach(c => {
+      ;(res.placementComps || []).forEach(c => {
         if (!pCompMap[c.placement_id]) pCompMap[c.placement_id] = []
         const lbl = (c.quantity > 1 ? `${c.name||c.component_type} ×${c.quantity}` : (c.name||c.component_type))
         if (lbl && !pCompMap[c.placement_id].includes(lbl)) pCompMap[c.placement_id].push(lbl)
       })
       setPlacementComps(pCompMap)
 
-      // Racks + rack items
-      if (roomData?.length) {
-        const roomIds = roomData.map(r => r.id)
-        const { data: racks } = await supabase.from('racks').select('*').in('room_id', roomIds).order('sort_order,created_at')
-        setRackList(racks || [])
-        if (racks?.length) {
-          const rackIds = racks.map(r => r.id)
-          const { data: riData } = await supabase.from('rack_items').select('*, global_products(name, part_number, manufacturer, category)').in('rack_id', rackIds).order('u_start')
-          setRackItems(riData || [])
-          const riIds = (riData || []).map(r => r.id)
-          const { data: ricData } = riIds.length
-            ? await supabase.from('rack_item_components').select('rack_item_id, name, component_type, quantity').in('rack_item_id', riIds)
-            : { data: [] }
-          const ricMap = {}
-          ;(ricData || []).forEach(c => {
-            if (!ricMap[c.rack_item_id]) ricMap[c.rack_item_id] = []
-            const lbl = c.quantity > 1 ? `${c.name||c.component_type} ×${c.quantity}` : (c.name||c.component_type)
-            if (lbl && !ricMap[c.rack_item_id].includes(lbl)) ricMap[c.rack_item_id].push(lbl)
-          })
-          setRackItemComps(ricMap)
-        }
-      }
+      setRackList(res.racks || [])
+      setRackItems(res.rackItems || [])
+      const ricMap = {}
+      ;(res.rackItemComps || []).forEach(c => {
+        if (!ricMap[c.rack_item_id]) ricMap[c.rack_item_id] = []
+        const lbl = c.quantity > 1 ? `${c.name||c.component_type} ×${c.quantity}` : (c.name||c.component_type)
+        if (lbl && !ricMap[c.rack_item_id].includes(lbl)) ricMap[c.rack_item_id].push(lbl)
+      })
+      setRackItemComps(ricMap)
     } catch { setError('Failed to load drawing review.') }
     finally { setLoading(false) }
   }
@@ -465,15 +440,17 @@ export default function DrawingReview() {
     if (!noteText.trim() || !pendingPos) return
     setSavingNote(true)
     try {
-      const { data, error } = await supabase.from('drawing_review_comments').insert({
-        share_token: token,
+      const { ok, data: res } = await publicLink('review_comment', token, {
+        pin,
         sheet_id:    activeSheetId,
         x:           pendingPos.x,
         y:           pendingPos.y,
         comment:     noteText.trim(),
         author_name: authorName.trim() || null,
-      }).select().single()
-      if (!error && data) {
+      })
+      const data = res?.comment
+      if (!ok || !data) alert(res?.error || 'Could not save the note. Please try again.')
+      else {
         setComments(prev => [...prev, data])
         setNoteText('')
         setPendingPos(null)
@@ -483,7 +460,8 @@ export default function DrawingReview() {
   }
 
   const handleDeleteNote = async (id) => {
-    await supabase.from('drawing_review_comments').delete().eq('id', id)
+    const { ok } = await publicLink('review_comment_delete', token, { pin, id })
+    if (!ok) { alert('Could not delete the note. Please try again.'); return }
     setComments(prev => prev.filter(c => c.id !== id))
     if (selectedNote?.id === id) setSelectedNote(null)
   }
@@ -492,18 +470,11 @@ export default function DrawingReview() {
     if (!approvalName.trim()) return
     setApproving(true)
     try {
-      // Routed through a SECURITY DEFINER RPC that requires an exact
-      // share_token match server-side, rather than a raw UPDATE whose
-      // RLS policy could only check "is this token non-null" — which
-      // would let anyone with the anon key approve any org's proposal.
-      const { data, error } = await supabase.rpc('approve_shared_package', {
-        p_token: token,
-        p_name:  approvalName.trim(),
-        p_title: approvalTitle.trim(),
+      const { ok, data: res } = await publicLink('review_approve', token, {
+        pin, name: approvalName.trim(), title: approvalTitle.trim(),
       })
-      if (!error && data) setApproved(true)
-      else if (!error && !data) alert('This review link is no longer valid or has expired.')
-      else alert('Approval failed. Please try again.')
+      if (ok) setApproved(true)
+      else alert(res?.error || 'Approval failed. Please try again.')
     } catch { alert('Approval failed. Please try again.') }
     finally { setApproving(false) }
   }
@@ -567,7 +538,7 @@ export default function DrawingReview() {
   )
 
   // ── PIN gate ─────────────────────────────────────────────────────────────────
-  if (pkg?.share_pin && !pinVerified) return (
+  if (needsPin && !pinVerified) return (
     <div className="min-h-screen bg-[#0F1C2E] flex items-center justify-center p-4">
       <div className="bg-[#1a2d45] border border-[#2a3d55] rounded-2xl p-8 max-w-sm w-full text-center">
         <div className="w-14 h-14 rounded-full bg-[#C8622A]/10 border border-[#C8622A]/30 flex items-center justify-center mx-auto mb-4">
@@ -584,8 +555,7 @@ export default function DrawingReview() {
           value={pinInput}
           onChange={e => { setPinInput(e.target.value); setPinError(false) }}
           onKeyDown={e => { if (e.key === 'Enter') {
-            if (pinInput === pkg.share_pin) { setPinVerified(true) }
-            else { setPinError(true); setPinInput('') }
+            if (pinInput.trim()) load(pinInput.trim())
           }}}
           className={`w-full text-center text-white text-xl font-bold tracking-widest bg-[#0F1C2E] border rounded-xl px-4 py-3 mb-3 focus:outline-none transition-colors ${
             pinError ? 'border-red-500 animate-shake' : 'border-[#2a3d55] focus:border-[#C8622A]'
@@ -594,8 +564,7 @@ export default function DrawingReview() {
         {pinError && <p className="text-red-400 text-sm mb-3">Incorrect PIN. Please try again.</p>}
         <button
           onClick={() => {
-            if (pinInput === pkg.share_pin) { setPinVerified(true) }
-            else { setPinError(true); setPinInput('') }
+            if (pinInput.trim()) load(pinInput.trim())
           }}
           disabled={!pinInput.trim()}
           className="w-full py-3 bg-[#C8622A] text-white font-bold rounded-xl hover:bg-[#b5571f] disabled:opacity-40 disabled:cursor-not-allowed transition-colors">

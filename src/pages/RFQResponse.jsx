@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { supabase } from '../supabase'
+import { publicLink } from '../lib/publicLink'
 
 export default function RFQResponse() {
   const { token } = useParams()
@@ -25,13 +25,10 @@ export default function RFQResponse() {
   const fetchRFQ = async () => {
     if (!token) { setError('Invalid link.'); setLoading(false); return }
 
-    const { data, error: fetchError } = await supabase
-      .from('rfq_requests')
-      .select('*')
-      .eq('token', token)
-      .single()
-
-    if (fetchError || !data) { setError('This RFQ link is invalid or has expired.'); setLoading(false); return }
+    // Loaded through the server, which checks the RFQ link
+    const { ok, data: res } = await publicLink('rfq_load', token)
+    const data = res?.rfq
+    if (!ok || !data) { setError(res?.error || 'This RFQ link is invalid or has expired.'); setLoading(false); return }
 
     if (data.status === 'responded') {
       setSubmitted(true)
@@ -41,26 +38,12 @@ export default function RFQResponse() {
     }
 
     setRfq(data)
-
-    // Fetch proposal
-    const { data: propData } = await supabase
-      .from('proposals')
-      .select('id, proposal_name, company, org_id')
-      .eq('id', data.proposal_id)
-      .single()
-    setProposal(propData)
-
-    // Fetch line items for this RFQ
-    if (data.line_item_ids?.length > 0) {
-      const { data: items } = await supabase
-        .from('bom_line_items')
-        .select('id, item_name, part_number_sku, manufacturer, quantity, unit')
-        .in('id', data.line_item_ids)
-      setLineItems(items || [])
-      const initPrices = {}
-      ;(items || []).forEach(i => { initPrices[i.id] = '' })
-      setPrices(initPrices)
-    }
+    setProposal(res.proposal || null)
+    const items = res.items || []
+    setLineItems(items)
+    const initPrices = {}
+    items.forEach(i => { initPrices[i.id] = '' })
+    setPrices(initPrices)
 
     setLoading(false)
   }
