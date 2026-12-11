@@ -230,8 +230,8 @@ const drawSheetOnPDFStandalone = async (pdf, sheet, imgData, imgX, imgY, imgW, i
       const rangeInMM = (computed && isFinite(computed) && computed > 0) ? computed : fallbackMM
       const fovOpacityPct = p.fov_opacity ?? 50
       pdf.saveGraphicsState()
-      pdf.setGState(pdf.GState({ opacity: (fovOpacityPct / 100) * 0.25, 'stroke-opacity': (fovOpacityPct / 100) * 0.8 }))
-      pdf.setFillColor(r, g, b); pdf.setDrawColor(r, g, b); pdf.setLineWidth(0.3)
+      pdf.setGState(pdf.GState({ opacity: (fovOpacityPct / 100) * 0.55, 'stroke-opacity': 0.6 + 0.4 * (fovOpacityPct / 100) }))
+      pdf.setFillColor(r, g, b); pdf.setDrawColor(r, g, b); pdf.setLineWidth(0.45)
       if (category === 'PTZ Camera' || fovAngle >= 355) {
         pdf.circle(px, py, rangeInMM, 'FD')
       } else {
@@ -1050,10 +1050,10 @@ export default function DrawingExport({ proposalId, orgId, sheets, proposal, sta
         const rangeInMM   = (computed && isFinite(computed) && computed > 0) ? computed : fallbackMM
         const fovOpacityPct = p.fov_opacity ?? 50
         pdf.saveGraphicsState()
-        pdf.setGState(pdf.GState({ opacity: (fovOpacityPct / 100) * 0.25, 'stroke-opacity': (fovOpacityPct / 100) * 0.8 }))
+        pdf.setGState(pdf.GState({ opacity: (fovOpacityPct / 100) * 0.55, 'stroke-opacity': 0.6 + 0.4 * (fovOpacityPct / 100) }))
         pdf.setFillColor(r, g, b)
         pdf.setDrawColor(r, g, b)
-        pdf.setLineWidth(0.3)
+        pdf.setLineWidth(0.45)
 
         if (category === 'PTZ Camera' || fovAngle >= 355) {
           pdf.circle(px, py, rangeInMM, 'FD')

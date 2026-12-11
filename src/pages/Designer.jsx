@@ -18,6 +18,8 @@ import CablePanel from '../components/designer/CablePanel'
 import PathwayPanel from '../components/designer/PathwayPanel'
 import RackBuilder from '../components/drawing/RackBuilder'
 import SLDTab from '../components/sld/SLDTab'
+import RenumberModal from '../components/designer/RenumberModal'
+import { applyLabels } from '../lib/renumberDevices'
 
 export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
   const { proposalId } = useParams()
@@ -59,6 +61,9 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
   const stageRefs = useRef({}) // sheetId -> Konva stage
   const [bomRefreshKey,          setBomRefreshKey]          = useState(0)
   const [placementsRefreshKey,   setPlacementsRefreshKey]   = useState(0)
+  const [showRenumber,  setShowRenumber]  = useState(false)
+  const [lastRenumber,  setLastRenumber]  = useState(null) // changes from the last renumber, for Undo
+  const [undoingRenumber, setUndoingRenumber] = useState(false)
   const [activeTab,       setActiveTab]       = useState('canvas') // 'canvas' | 'bom' | 'racks' | 'sld' | 'export'
   const [showDrawingModal,    setShowDrawingModal]    = useState(false)
   const [drawingFile,         setDrawingFile]         = useState(null)
@@ -894,6 +899,7 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
                           setRooms(prev => prev.map(r => r.id === id ? { ...r, x, y } : r))
                         }}
                         onSheetUpdate={handleSheetUpdate}
+                        onRenumber={() => setShowRenumber(true)}
                       />
                     )}
                   </div>
@@ -1049,6 +1055,41 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
                 />
               </div>
             </div>
+          </div>
+        )}
+
+        {/* Renumber devices */}
+        {showRenumber && (
+          <RenumberModal
+            sheets={sheets}
+            selectedPlacementId={selectedPlacement?.id && !String(selectedPlacement.id).startsWith('PEND_') ? selectedPlacement.id : null}
+            onClose={() => setShowRenumber(false)}
+            onApplied={(changes) => {
+              setLastRenumber(changes)
+              const mine = selectedPlacement && changes.find(c => c.id === selectedPlacement.id)
+              if (mine) setSelectedPlacement(p => ({ ...p, device_address: mine.to }))
+              setPlacementsRefreshKey(k => k + 1)
+              setBomRefreshKey(k => k + 1)
+            }}
+          />
+        )}
+        {lastRenumber && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 bg-[#1a2d45] border border-[#2a3d55] rounded-xl px-4 py-2.5 shadow-lg text-sm">
+            <span className="text-white">Renumbered {lastRenumber.length} device{lastRenumber.length === 1 ? '' : 's'}</span>
+            <button disabled={undoingRenumber} onClick={async () => {
+              setUndoingRenumber(true)
+              const failed = await applyLabels(lastRenumber.map(c => ({ id: c.id, to: c.from })))
+              setUndoingRenumber(false)
+              if (failed) { setError(`${failed} devices couldn't be changed back. Try Undo again.`); return }
+              const mine = selectedPlacement && lastRenumber.find(c => c.id === selectedPlacement.id)
+              if (mine) setSelectedPlacement(p => ({ ...p, device_address: mine.from }))
+              setLastRenumber(null)
+              setPlacementsRefreshKey(k => k + 1)
+              setBomRefreshKey(k => k + 1)
+            }} className="text-[#C8622A] font-semibold hover:underline disabled:opacity-50">
+              {undoingRenumber ? 'Undoing…' : 'Undo'}
+            </button>
+            <button onClick={() => setLastRenumber(null)} className="text-[#8A9AB0] hover:text-white" title="Dismiss">✕</button>
           </div>
         )}
 

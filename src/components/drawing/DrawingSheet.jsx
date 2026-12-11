@@ -172,7 +172,7 @@ const getNextLabel = async (category, sheetIds, reserved = []) => {
   return `${prefix}-${String(next).padStart(2, '0')}`
 }
 
-export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSymbol, onPlacementChange, onPlacementSelect, updatedPlacement, onCableSelect, editingCableId, onEditingCableDone, updatedCable, deletedCableId, copiedPlacement: externalCopied, onCopyPlacement, onStageReady, allSheetIds, showLabels, onToggleLabels, placementsRefreshKey, openPlacementId, onPlacementsChange, activeTool, onToolSelect, onPathwaySelect, deletedPathwayId, rooms, onRoomClick, onRoomPlace, onRoomMove, onSheetUpdate }) {
+export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSymbol, onPlacementChange, onPlacementSelect, updatedPlacement, onCableSelect, editingCableId, onEditingCableDone, updatedCable, deletedCableId, copiedPlacement: externalCopied, onCopyPlacement, onStageReady, allSheetIds, showLabels, onToggleLabels, placementsRefreshKey, openPlacementId, onPlacementsChange, activeTool, onToolSelect, onPathwaySelect, deletedPathwayId, rooms, onRoomClick, onRoomPlace, onRoomMove, onSheetUpdate, onRenumber }) {
   const containerRef = useRef(null)
   const stageRef     = useRef(null)
   // Session-local cache of addresses assigned this session so rapid placements
@@ -692,6 +692,8 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
   }, [sheet.id, sheet.proposal_id])
 
   useEffect(() => { loadPlacements() }, [loadPlacements, placementsRefreshKey ?? 0])
+  // Labels may have been renumbered elsewhere — online, the DB is the source of truth for the next number.
+  useEffect(() => { if (isOnline && placementsRefreshKey) sessionAddressesRef.current = [] }, [placementsRefreshKey, isOnline])
   useEffect(() => { onPlacementsChange?.(placements) }, [placements])
 
   const loadCableRuns = useCallback(async () => {
@@ -1774,6 +1776,16 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
             </svg>
             Labels
           </button>
+          {onRenumber && isOnline && (
+            <button onClick={onRenumber}
+              className="flex items-center gap-1 px-2 py-1 rounded-lg border border-[#2a3d55] text-[#8A9AB0] hover:text-white text-xs transition-colors"
+              title="Put device numbers back in order">
+              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 20V4m0 0L3 8m4-4l4 4m6-4v16m0 0l4-4m-4 4l-4-4"/>
+              </svg>
+              Renumber
+            </button>
+          )}
           {/* Annotation tools */}
           <div className="flex items-center gap-1 border-l border-[#2a3d55] pl-2 ml-1">
             {[
@@ -2246,7 +2258,14 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                   const isSelected = selectedId === placement.id
                   const drag       = isSelected ? draggingFOV : null
                   const col        = placement.marker_color || '#C8622A'
-                  const fovOpacity = (placement.fov_opacity ?? 50) / 100
+                  // Slider sets the cone's strength: 50% → ~28% fill, 100% → 55% fill. Handles stay solid.
+                  const fovPct     = (placement.fov_opacity ?? 50) / 100
+                  const hexA       = (a) => `${/^#[0-9a-f]{6}$/i.test(col) ? col : '#C8622A'}${Math.round(Math.min(1, a) * 255).toString(16).padStart(2, '0')}`
+                  const coneFill   = hexA(fovPct * (isSelected ? 0.65 : 0.55))
+                  const coneEdge   = hexA(0.6 + 0.4 * fovPct)
+                  const edgeWidth  = isSelected ? 2 : 1.5
+                  // Satellite imagery is busy — a light halo keeps the cone edge readable.
+                  const halo       = isSitemap ? { stroke: 'rgba(255,255,255,0.7)', strokeWidth: edgeWidth + 2.5 } : null
 
                   const rotation    = drag?.rotation    ?? placement.rotation    ?? 0
                   const fovAngle    = drag?.fov_angle   ?? placement.fov_angle   ?? product.specs?.fov_angle ?? (category === 'PTZ Camera' ? 360 : 90)
@@ -2277,9 +2296,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                   // PTZ / full circle
                   if (category === 'PTZ Camera' || fovAngle >= 355) {
                     return (
-                      <Group key={`fov_${placement.id}`} opacity={fovOpacity}>
+                      <Group key={`fov_${placement.id}`}>
+                        {halo && <Circle x={px} y={py} radius={range} {...halo} listening={false} />}
                         <Circle x={px} y={py} radius={range}
-                          fill={`${col}14`} stroke={`${col}55`} strokeWidth={isSelected ? 1.5 : 1}
+                          fill={coneFill} stroke={coneEdge} strokeWidth={edgeWidth}
                           listening={false} />
                         {/* Range handle — drag south edge to resize */}
                         {isSelected && (
@@ -2325,13 +2345,14 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                   const rhy = py + Math.sin(ea) * range
 
                   return (
-                    <Group key={`fov_${placement.id}`} opacity={fovOpacity}>
+                    <Group key={`fov_${placement.id}`}>
+                      {halo && <Line points={linePoints} {...halo} closed={true} lineJoin="round" listening={false} />}
                       {/* Cone fill */}
                       <Line points={linePoints}
-                        fill={isSelected ? `${col}22` : `${col}1a`}
-                        stroke={isSelected ? col : `${col}55`}
-                        strokeWidth={isSelected ? 1.5 : 1}
-                        closed={true} listening={false} />
+                        fill={coneFill}
+                        stroke={coneEdge}
+                        strokeWidth={edgeWidth}
+                        closed={true} lineJoin="round" listening={false} />
 
                       {/* Interactive handles — only for selected camera */}
                       {isSelected && !cableMode && (
