@@ -265,7 +265,7 @@ export default function ProposalDetail({ isAdmin }) {
       .then(({ data }) => setQboConnected(data?.qbo_connected || false))
     supabase.from('profiles').select('id, full_name, email').eq('org_id', profile.org_id)
       .then(({ data }) => setOrgProfiles(data || []))
-    supabase.from('pipeline_stages').select('id, name, color, position').eq('org_id', profile.org_id).order('position')
+    supabase.from('pipeline_stages').select('id, name, color, position, probability').eq('org_id', profile.org_id).order('position')
       .then(({ data }) => setPipelineStages(data || []))
   }, [profile?.org_id])
 

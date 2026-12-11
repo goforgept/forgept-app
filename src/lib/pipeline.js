@@ -31,3 +31,31 @@ export function defaultStageFor(proposal, stages) {
 export function stageOf(proposal, stages) {
   return (proposal?.pipeline_stage_id && stages?.find(s => s.id === proposal.pipeline_stage_id)) || defaultStageFor(proposal, stages)
 }
+
+/** % chance to close, from the deal's stage (Won 100, Lost 0). null if the stage has none. */
+export function stageProbability(stage) {
+  if (!stage) return null
+  if (stage.probability != null) return Number(stage.probability)
+  return isWonStage(stage) ? 100 : isLostStage(stage) ? 0 : null
+}
+
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+/** "Closes in 12 days" / "Past close date" for an open deal with a close date; null otherwise. */
+export function closeDateStatus(proposal) {
+  if (!proposal?.close_date || proposal.status === 'Won' || proposal.status === 'Lost') return null
+  const today = ymd(new Date())
+  const days = Math.round((new Date(proposal.close_date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000)
+  if (days < 0) return { label: `Past close date (${-days}d)`, overdue: true, days }
+  if (days === 0) return { label: 'Closes today', overdue: false, days }
+  return { label: `Closes in ${days} day${days === 1 ? '' : 's'}`, overdue: false, days }
+}
+
+/** Open deal whose close date falls in the current calendar month. */
+export function closingThisMonth(proposal) {
+  if (!proposal?.close_date || proposal.status === 'Won' || proposal.status === 'Lost') return false
+  const now = new Date()
+  const monthEnd = ymd(new Date(now.getFullYear(), now.getMonth() + 1, 0))
+  const monthStart = ymd(new Date(now.getFullYear(), now.getMonth(), 1))
+  return proposal.close_date >= monthStart && proposal.close_date <= monthEnd
+}

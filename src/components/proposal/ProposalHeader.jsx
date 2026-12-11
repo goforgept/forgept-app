@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTags, TagEditor } from '../tags/tags'
 
-import { stageOf } from '../../lib/pipeline'
+import { stageOf, stageProbability, closeDateStatus } from '../../lib/pipeline'
 
 function Cell({ label, children, className = '' }) {
   return (
@@ -61,6 +61,8 @@ export default function ProposalHeader({
   // Stage
   const activeStageId = stageOf(proposal, pipelineStages)?.id
   const activeStage = pipelineStages.find(s => s.id === activeStageId)
+  const closePct = stageProbability(activeStage)   // follows the stage; reps don't set it
+  const closeStatus = closeDateStatus(proposal)
 
   // Sent
   const isSent   = proposal?.status === 'Sent' || proposal?.status === 'Won' || proposal?.status === 'Lost'
@@ -177,7 +179,7 @@ export default function ProposalHeader({
                 <select value={activeStageId || ''} onChange={e => updateStage(e.target.value)}
                   style={{ borderColor: activeStage?.color }}
                   className="bg-fp-inset text-fp-text border-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none cursor-pointer">
-                  {pipelineStages.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  {pipelineStages.map(s => <option key={s.id} value={s.id}>{s.name}{s.probability != null ? ` · ${s.probability}%` : ''}</option>)}
                 </select>
               ) : (
                 <span style={{ borderColor: activeStage?.color }} className="bg-fp-inset text-fp-muted border-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold">
@@ -369,7 +371,15 @@ export default function ProposalHeader({
           ) : (
             <span className="text-fp-text text-sm font-medium">{proposal?.close_date || '—'}</span>
           )}
+          {closeStatus && <span className={`block text-xs mt-0.5 ${closeStatus.overdue ? 'text-red-400 font-semibold' : 'text-fp-muted'}`}>{closeStatus.label}</span>}
         </Cell>
+
+        {closePct != null && (
+          <Cell label="Chance to Close" className="min-w-[110px]">
+            <span className="text-fp-text text-sm font-semibold" title={`From the ${activeStage?.name} stage`}>{closePct}%</span>
+            <span className="block text-fp-muted text-xs mt-0.5">{activeStage?.name}</span>
+          </Cell>
+        )}
 
         <Cell label="Quote Expires" className="min-w-[130px]">
           {canEdit ? (

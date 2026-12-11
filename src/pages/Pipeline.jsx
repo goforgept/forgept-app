@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import PipelineStagesModal from '../components/pipeline/PipelineStagesModal'
-import { statusForStage, stageOf } from '../lib/pipeline'
+import { statusForStage, stageOf, closeDateStatus } from '../lib/pipeline'
 import { usePermissions } from '../hooks/usePermissions'
 import { useProfile } from '../context/ProfileContext'
 import { regionMemberIds } from '../lib/regions'
@@ -342,11 +342,14 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
                           </span>
                         )}
                       </div>
-                      {proposal.close_date && (
-                        <p className="text-fp-muted text-xs mt-1">
-                          Close: {proposal.close_date}
-                        </p>
-                      )}
+                      {proposal.close_date && (() => {
+                        const cs = closeDateStatus(proposal)
+                        return (
+                          <p className={`text-xs mt-1 ${cs?.overdue ? 'text-red-400 font-semibold' : 'text-fp-muted'}`}>
+                            Close: {proposal.close_date}{cs ? ` · ${cs.overdue ? 'past due' : cs.label.replace('Closes ', '')}` : ''}
+                          </p>
+                        )
+                      })()}
                       {proposal.rep_name && (
                         <p className="text-fp-muted text-xs mt-0.5">{proposal.rep_name}</p>
                       )}

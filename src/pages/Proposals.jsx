@@ -4,6 +4,7 @@ import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { usePermissions } from '../hooks/usePermissions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER, BulkTagBar } from '../components/tags/tags'
+import { stageOf, stageProbability, closeDateStatus, closingThisMonth } from '../lib/pipeline'
 
 export default function Proposals({ isAdmin, featureProposals = true, featureCRM = false }) {
   const [proposals, setProposals] = useState([])
@@ -15,6 +16,8 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
   const dateDropdownRef = useRef(null)
   const [showArchived, setShowArchived] = useState(false)
   const [closingSoon, setClosingSoon] = useState(false)
+  const [closingMonth, setClosingMonth] = useState(false)   // 'Closing this month' card filter
+  const [stages, setStages] = useState([])                 // pipeline stages, for each deal's % to close
   const [sortBy, setSortBy] = useState('newest')
   const [clientTypeFilter, setClientTypeFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState(EMPTY_TAG_FILTER)
@@ -67,16 +70,18 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
 
     let proposalsQuery = supabase
       .from('proposals')
-      .select('id,proposal_name,company,client_name,client_id,rep_name,rep_email,industry,status,close_date,proposal_value,subtotal_value,total_gross_margin_percent,created_at,updated_at,sent_at,org_id,user_id,quote_number,archived_at,revision_number,is_current_revision,original_proposal_id')
+      .select('id,proposal_name,company,client_name,client_id,rep_name,rep_email,industry,status,close_date,proposal_value,subtotal_value,total_gross_margin_percent,created_at,updated_at,sent_at,org_id,user_id,quote_number,archived_at,revision_number,is_current_revision,original_proposal_id,pipeline_stage_id')
       .eq('org_id', profile.org_id)
       .eq('is_current_revision', true)
       .order('created_at', { ascending: false })
     if (scope('proposals') === 'own') proposalsQuery = proposalsQuery.eq('user_id', profile.id)
 
-    const [{ data, error }, { data: clientRows }] = await Promise.all([
+    const [{ data, error }, { data: clientRows }, { data: stageRows }] = await Promise.all([
       proposalsQuery,
-      supabase.from('clients').select('id,client_type').eq('org_id', profile.org_id)
+      supabase.from('clients').select('id,client_type').eq('org_id', profile.org_id),
+      supabase.from('pipeline_stages').select('id, name, probability, position').eq('org_id', profile.org_id).order('position'),
     ])
+    setStages(stageRows || [])
 
     // Build a quick id→client_type map; safe if client_type column doesn't exist yet
     const clientTypeMap = {}
@@ -131,6 +136,7 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
     })
     .filter(p => {
       const urlClosing = new URLSearchParams(location.search).get('closing') === '30'
+      if (closingMonth) return closingThisMonth(p)
       if (closingSoon || urlClosing) {
         if (!p.close_date) return false
         const days = Math.ceil((new Date(p.close_date) - new Date()) / (1000 * 60 * 60 * 24))
@@ -187,6 +193,9 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
   const totalValue = filtered.reduce((sum, p) => sum + (p.subtotal_value ?? p.proposal_value ?? 0), 0)
   const wonValue = filtered.filter(p => p.status === 'Won').reduce((sum, p) => sum + (p.subtotal_value ?? p.proposal_value ?? 0), 0)
   const archivedCount = proposals.filter(p => !!p.archived_at).length
+  const monthDeals = proposals.filter(p => !p.archived_at && closingThisMonth(p))
+  const monthValue = monthDeals.reduce((sum, p) => sum + (p.subtotal_value ?? p.proposal_value ?? 0), 0)
+  const money = (v) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
   return (
     <div className="flex min-h-screen bg-fp-inset">
@@ -235,7 +244,7 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
         </div>
 
         {!showArchived && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
             <div className="bg-fp-card rounded-xl p-4">
               <p className="text-fp-muted text-xs mb-1">Total Value</p>
               <p className="text-fp-text text-xl font-bold">${totalValue.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
@@ -248,6 +257,11 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
               <p className="text-fp-muted text-xs mb-1">Proposals Shown</p>
               <p className="text-fp-text text-xl font-bold">{filtered.length}</p>
             </div>
+            <button type="button" onClick={() => setClosingMonth(v => !v)} aria-pressed={closingMonth}
+              className={`text-left rounded-xl p-4 transition-colors ${closingMonth ? 'bg-[#C8622A]/15 ring-1 ring-[#C8622A]/50' : 'bg-fp-card hover:bg-fp-hover'}`}>
+              <p className="text-fp-muted text-xs mb-1">Closing This Month {closingMonth && <span className="text-[#C8622A]">· filtered</span>}</p>
+              <p className="text-fp-text text-xl font-bold">{monthDeals.length} <span className="text-fp-muted text-sm font-semibold">· {money(monthValue)}</span></p>
+            </button>
           </div>
         )}
 
@@ -408,7 +422,16 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
                   }`}>
                     {proposal.status}
                   </span>
-                  <p className="text-fp-muted text-sm">{proposal.close_date}</p>
+                  {(() => {
+                    const pct = proposal.status === 'Won' || proposal.status === 'Lost' ? null : stageProbability(stageOf(proposal, stages))
+                    const cs = closeDateStatus(proposal)
+                    return (
+                      <div className="text-right min-w-[96px]">
+                        <p className="text-fp-muted text-sm">{proposal.close_date || '—'}{pct != null && <span className="text-fp-text font-semibold"> · {pct}%</span>}</p>
+                        {cs && <p className={`text-xs ${cs.overdue ? 'text-red-400 font-semibold' : 'text-fp-muted'}`}>{cs.label}</p>}
+                      </div>
+                    )
+                  })()}
                   {proposal.archived_at ? (
                     <button
                       onClick={e => canWrite('proposals') && restoreProposal(e, proposal.id)}
