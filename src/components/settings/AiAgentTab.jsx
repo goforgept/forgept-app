@@ -64,6 +64,8 @@ export default function AiAgentTab({ featureApi }) {
       setKeyName('')
       setShowForm(false)
       await loadKeys()
+    } else {
+      alert('Could not create the key. Please try again.')
     }
     setGenerating(false)
   }
@@ -71,9 +73,10 @@ export default function AiAgentTab({ featureApi }) {
   const handleRevoke = async (id) => {
     if (!window.confirm('Remove this connection? Your AI agent will lose access immediately.')) return
     setRevoking(id)
-    await supabase.from('api_keys').delete().eq('id', id)
-    setKeys(prev => prev.filter(k => k.id !== id))
+    const { data, error } = await supabase.from('api_keys').delete().eq('id', id).select('id')
     setRevoking(null)
+    if (error || !data?.length) { alert('Could not remove this connection. Please try again.'); return }
+    setKeys(prev => prev.filter(k => k.id !== id))
   }
 
   const copyKey = async (val) => {
@@ -181,50 +184,64 @@ export default function AiAgentTab({ featureApi }) {
           </div>
         </div>
 
-        {/* Claude Desktop — recommended */}
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <p className="text-fp-text text-sm font-semibold">Claude Desktop</p>
-            <span className="text-xs bg-fp-brand/10 text-fp-brand px-2 py-0.5 rounded-full font-medium">Recommended</span>
+        <p className="text-fp-muted text-xs -mt-2">Claude and ChatGPT sign in to ForgePt for you — no key needed. The connection appears under “Your connections” once you allow access.</p>
+
+        {[
+          {
+            name: 'Claude', tag: 'Recommended',
+            steps: [
+              'In Claude (desktop or web), open Settings → Connectors',
+              'Click Add custom connector. Name it ForgePt and paste the Server URL above',
+              'Click Add, then Connect — you’ll be sent to sign in to ForgePt',
+              'Click Allow Access — Claude is connected',
+            ],
+            note: 'Team or Enterprise plan? An owner adds it once under Organization settings → Connectors, then each person clicks Connect.',
+          },
+          {
+            name: 'ChatGPT',
+            steps: [
+              'In ChatGPT, open Plugins (or Settings → Apps & Connectors) and choose Add custom MCP server. If you only see a Create button, turn on Developer mode under Advanced first',
+              'Name it ForgePt and paste the Server URL above',
+              'For Authentication choose OAuth, accept the notice, and click Create',
+              'Sign in to ForgePt when asked and click Allow Access',
+              'In a chat, turn ForgePt on from the + / tools menu',
+            ],
+            note: 'Needs a paid ChatGPT plan. On Business or Enterprise workspaces, an admin may need to allow custom connectors first. ChatGPT menus change often — if a label differs, look for “custom connector” or “MCP server”.',
+          },
+        ].map(app => (
+          <div key={app.name} className="space-y-2">
+            <div className="flex items-center gap-2">
+              <p className="text-fp-text text-sm font-semibold">{app.name}</p>
+              {app.tag && <span className="text-xs bg-fp-brand/10 text-fp-brand px-2 py-0.5 rounded-full font-medium">{app.tag}</span>}
+            </div>
+            <ol className="space-y-1.5 list-none">
+              {app.steps.map((step, i) => (
+                <li key={i} className="flex items-start gap-2.5 text-fp-muted text-xs">
+                  <span className="text-fp-brand font-semibold shrink-0 w-4">{i + 1}.</span>
+                  {step}
+                </li>
+              ))}
+            </ol>
+            <p className="text-fp-muted text-xs pt-1">{app.note}</p>
           </div>
-          <ol className="space-y-1.5 list-none">
-            {[
-              'Open Claude Desktop → Settings → Connectors',
-              'Click + Add and paste the Server URL above',
-              'Select "Register automatically" under OAuth client',
-              'Click Add — you\'ll be redirected to sign in to ForgePt',
-              'Click Allow Access — your agent is connected',
-            ].map((step, i) => (
-              <li key={i} className="flex items-start gap-2.5 text-fp-muted text-xs">
-                <span className="text-fp-brand font-semibold shrink-0 w-4">{i + 1}.</span>
-                {step}
-              </li>
-            ))}
-          </ol>
-          <p className="text-fp-muted text-xs pt-1">No key needed — the OAuth flow handles authentication automatically.</p>
-        </div>
+        ))}
 
         <div className="border-t border-fp-border" />
 
         {/* API key fallback */}
         <div className="space-y-3">
-          <p className="text-fp-text text-xs font-semibold text-fp-muted uppercase tracking-wide">API key method (alternative)</p>
-          <p className="text-fp-muted text-xs">Generate a key above, then use it with any MCP-compatible client.</p>
+          <p className="text-fp-text text-xs font-semibold text-fp-muted uppercase tracking-wide">API key method (other tools)</p>
+          <p className="text-fp-muted text-xs">For tools that don’t sign in on their own but let you add a request header — like Claude Code, Cursor, or Grok. Generate a key above, then:</p>
           {[
             {
-              platform: 'Claude Desktop',
-              where: 'Settings → Developer → Edit Config',
-              code: `{\n  "mcpServers": {\n    "forgept": {\n      "url": "${MCP_SERVER_URL}",\n      "headers": {\n        "Authorization": "Bearer fpk_your_key_here"\n      }\n    }\n  }\n}`,
+              platform: 'Claude Code',
+              where: 'run in your terminal',
+              code: `claude mcp add --transport http forgept ${MCP_SERVER_URL} \\\n  --header "Authorization: Bearer fpk_your_key_here"`,
             },
             {
-              platform: 'ChatGPT (Custom GPT)',
-              where: 'GPT Editor → Actions → Add Action',
-              code: `Server URL:   ${MCP_SERVER_URL}\nAuth type:    API Key\nHeader name:  Authorization\nHeader value: Bearer fpk_your_key_here`,
-            },
-            {
-              platform: 'Grok / xAI',
-              where: 'MCP connector settings',
-              code: `URL:   ${MCP_SERVER_URL}\nAuth:  Bearer fpk_your_key_here`,
+              platform: 'Other MCP clients',
+              where: 'server / connector settings',
+              code: `URL:     ${MCP_SERVER_URL}\nHeader:  Authorization: Bearer fpk_your_key_here`,
             },
           ].map(p => (
             <div key={p.platform}>
