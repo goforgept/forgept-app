@@ -78,6 +78,9 @@
     "@humanfs/node": ">=0.16.8",
     "@capacitor/cli": {
       "tar": "^8.1.5"
+    },
+    "readdir-glob": {
+      "minimatch": "^11.0.12"
     }
   }
 }

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useTags, TagEditor } from '../tags/tags'
 
-import { stageOf, stageProbability, closeDateStatus } from '../../lib/pipeline'
+import { stageOf, closeDateStatus } from '../../lib/pipeline'
 
 function Cell({ label, children, className = '' }) {
   return (
@@ -61,7 +61,6 @@ export default function ProposalHeader({
   // Stage
   const activeStageId = stageOf(proposal, pipelineStages)?.id
   const activeStage = pipelineStages.find(s => s.id === activeStageId)
-  const closePct = stageProbability(activeStage)   // follows the stage; reps don't set it
   const closeStatus = closeDateStatus(proposal)
 
   // Sent
@@ -373,13 +372,6 @@ export default function ProposalHeader({
           )}
           {closeStatus && <span className={`block text-xs mt-0.5 ${closeStatus.overdue ? 'text-red-400 font-semibold' : 'text-fp-muted'}`}>{closeStatus.label}</span>}
         </Cell>
-
-        {closePct != null && (
-          <Cell label="Chance to Close" className="min-w-[110px]">
-            <span className="text-fp-text text-sm font-semibold" title={`From the ${activeStage?.name} stage`}>{closePct}%</span>
-            <span className="block text-fp-muted text-xs mt-0.5">{activeStage?.name}</span>
-          </Cell>
-        )}
 
         <Cell label="Quote Expires" className="min-w-[130px]">
           {canEdit ? (
