@@ -64,6 +64,11 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
   const [showRenumber,  setShowRenumber]  = useState(false)
   const [lastRenumber,  setLastRenumber]  = useState(null) // changes from the last renumber, for Undo
   const [undoingRenumber, setUndoingRenumber] = useState(false)
+  // Phones: the Designer is usable for viewing and quick edits, but built for bigger screens.
+  const [showPhoneNotice, setShowPhoneNotice] = useState(() => {
+    try { if (sessionStorage.getItem('designer_phone_notice') === 'hidden') return false } catch { /* storage blocked */ }
+    return Math.min(window.innerWidth, window.innerHeight) < 600
+  })
   const [activeTab,       setActiveTab]       = useState('canvas') // 'canvas' | 'bom' | 'racks' | 'sld' | 'export'
   const [showDrawingModal,    setShowDrawingModal]    = useState(false)
   const [drawingFile,         setDrawingFile]         = useState(null)
@@ -740,6 +745,17 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
           )}
         </div>
       </div>
+
+      {/* ── Phone notice ── */}
+      {showPhoneNotice && (
+        <div className="px-4 py-2 bg-[#C8622A]/10 border-b border-[#C8622A]/30 text-xs text-[#e8a07a] flex items-center justify-between gap-3 flex-shrink-0">
+          <span>The Designer works best on an iPad or computer. On a phone you can view drawings and make quick edits.</span>
+          <button onClick={() => {
+            setShowPhoneNotice(false)
+            try { sessionStorage.setItem('designer_phone_notice', 'hidden') } catch { /* storage blocked */ }
+          }} className="text-[#8A9AB0] hover:text-white flex-shrink-0" title="Dismiss">✕</button>
+        </div>
+      )}
 
       {/* ── Error banner ── */}
       {error && (

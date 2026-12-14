@@ -16,13 +16,32 @@ export default function GeneralTab({
     await supabase.auth.signOut()
   }
 
-  const handleDeleteAccount = async () => {
-    if (deleteConfirmText !== 'DELETE') return
-    setDeletingAccount(true)
-    try {
-      await supabase.functions.invoke('delete-account')
-    } catch (e) {}
-    await supabase.auth.signOut()
+  const [deleteError, setDeleteError] = useState(null)
+  const [companyStep, setCompanyStep] = useState(null) // { code, companyName, message } when the whole company must go
+  const [companyConfirm, setCompanyConfirm] = useState('')
+
+  const resetDelete = () => {
+    setShowDeleteConfirm(false); setDeleteConfirmText(''); setDeleteError(null); setCompanyStep(null); setCompanyConfirm('')
+  }
+
+  const handleDeleteAccount = async (deleteCompany = false) => {
+    if (!deleteCompany && deleteConfirmText !== 'DELETE') return
+    setDeletingAccount(true); setDeleteError(null)
+    const { data, error } = await supabase.functions.invoke('delete-account', {
+      body: deleteCompany ? { deleteCompany: true, confirmName: companyConfirm } : {},
+    })
+    if (!error && data?.ok) {
+      await supabase.auth.signOut()
+      return
+    }
+    let res = data
+    try { if (error?.context?.json) res = await error.context.json() } catch { /* not JSON */ }
+    setDeletingAccount(false)
+    if (res?.code === 'sole_member' || res?.code === 'last_admin') {
+      setCompanyStep({ code: res.code, companyName: res.companyName, message: res.error })
+      return
+    }
+    setDeleteError(res?.error || 'Could not delete your account. Check your connection and try again.')
   }
 
   return (
@@ -170,9 +189,36 @@ export default function GeneralTab({
             <button onClick={() => setShowDeleteConfirm(true)} className="w-full text-left px-4 py-3 rounded-lg border border-red-900/40 text-red-400 hover:bg-red-900/10 transition-colors text-sm font-medium">
               Delete Account
             </button>
+          ) : companyStep ? (
+            <div className="border border-red-900/40 rounded-lg p-4 space-y-3">
+              <p className="text-red-400 text-sm font-semibold">{companyStep.message}</p>
+              <p className="text-fp-muted text-xs">
+                Deleting the company permanently removes every client, proposal, drawing, job, invoice, and teammate login for <span className="text-fp-text font-semibold">{companyStep.companyName}</span>. This cannot be undone.
+              </p>
+              <p className="text-fp-muted text-xs">Type <span className="text-fp-text font-bold">{companyStep.companyName}</span> to delete the company.</p>
+              <input
+                type="text"
+                value={companyConfirm}
+                onChange={e => setCompanyConfirm(e.target.value)}
+                placeholder="Company name"
+                className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-red-400"
+              />
+              {deleteError && <p className="text-red-400 text-xs">{deleteError}</p>}
+              <div className="flex gap-2">
+                <button onClick={resetDelete} className="flex-1 px-4 py-2 rounded-lg border border-fp-border text-fp-muted hover:text-fp-text text-sm transition-colors">
+                  Cancel
+                </button>
+                <button onClick={() => handleDeleteAccount(true)}
+                  disabled={deletingAccount || companyConfirm.trim().toLowerCase() !== (companyStep.companyName || '').trim().toLowerCase()}
+                  className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors disabled:opacity-40">
+                  {deletingAccount ? 'Deleting...' : 'Delete Company & Account'}
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="border border-red-900/40 rounded-lg p-4 space-y-3">
               <p className="text-red-400 text-sm font-semibold">This will permanently delete your account and cannot be undone.</p>
+              <p className="text-fp-muted text-xs">Your login and personal info are removed. Proposals and other work you created stay with your company.</p>
               <p className="text-fp-muted text-xs">Type <span className="text-fp-text font-mono font-bold">DELETE</span> to confirm.</p>
               <input
                 type="text"
@@ -181,11 +227,12 @@ export default function GeneralTab({
                 placeholder="Type DELETE"
                 className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-red-400"
               />
+              {deleteError && <p className="text-red-400 text-xs">{deleteError}</p>}
               <div className="flex gap-2">
-                <button onClick={() => { setShowDeleteConfirm(false); setDeleteConfirmText('') }} className="flex-1 px-4 py-2 rounded-lg border border-fp-border text-fp-muted hover:text-fp-text text-sm transition-colors">
+                <button onClick={resetDelete} className="flex-1 px-4 py-2 rounded-lg border border-fp-border text-fp-muted hover:text-fp-text text-sm transition-colors">
                   Cancel
                 </button>
-                <button onClick={handleDeleteAccount} disabled={deleteConfirmText !== 'DELETE' || deletingAccount}
+                <button onClick={() => handleDeleteAccount(false)} disabled={deleteConfirmText !== 'DELETE' || deletingAccount}
                   className="flex-1 px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors disabled:opacity-40">
                   {deletingAccount ? 'Deleting...' : 'Delete My Account'}
                 </button>

@@ -36,6 +36,26 @@ Deno.serve(async (req) => {
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const serviceKey  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+    const anonKey     = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
+
+    // Verify caller is a superadmin using their own token — required for BOTH paths below
+    const userClient = createClient(supabaseUrl, anonKey, {
+      global: { headers: { Authorization: authHeader } },
+    })
+    const { data: { user }, error: authError } = await userClient.auth.getUser()
+    if (authError || !user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
+    const { data: callerProfile } = await userClient.from('profiles').select('role, is_superadmin').eq('id', user.id).single()
+    if (callerProfile?.role !== 'superadmin' && callerProfile?.is_superadmin !== true) {
+      return new Response(JSON.stringify({ error: 'Forbidden' }), {
+        status: 403,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      })
+    }
 
     // ── Single user delete ───────────────────────────────────────────────────
     if (userId && !orgId) {
@@ -59,27 +79,6 @@ Deno.serve(async (req) => {
     if (!orgId) {
       return new Response(JSON.stringify({ error: 'orgId or userId required' }), {
         status: 400,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-
-    const anonKey = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
-
-    // Verify caller is a superadmin using their own token
-    const userClient = createClient(supabaseUrl, anonKey, {
-      global: { headers: { Authorization: authHeader } },
-    })
-    const { data: { user }, error: authError } = await userClient.auth.getUser()
-    if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      })
-    }
-    const { data: callerProfile } = await userClient.from('profiles').select('role').eq('id', user.id).single()
-    if (callerProfile?.role !== 'superadmin') {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       })
     }
