@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
+import { lineDiscount } from '../../lib/pricingTiers'
 
 export default function BomSection({
   proposalId,
@@ -106,7 +107,17 @@ export default function BomSection({
   const moreRef = useRef(null)
   const colMenuRef = useRef(null)
 
-  const COL_DEFS = [
+  // Manufacturers sell off MSRP at a partner tier: lines show MSRP, discount and dealer price — no cost/markup/vendor
+  const isMfr = orgType === 'manufacturer'
+  const COL_DEFS = isMfr ? [
+    { key: 'mfr',        label: 'Manufacturer' },
+    { key: 'part_number', label: 'Part #' },
+    { key: 'category',   label: 'Category' },
+    { key: 'msrp',       label: 'MSRP' },
+    { key: 'discount',   label: 'Discount' },
+    { key: 'unit_price', label: 'Dealer Price' },
+    { key: 'total',      label: 'Total' },
+  ] : [
     { key: 'mfr',        label: 'Manufacturer' },
     { key: 'part_number', label: 'Part #' },
     { key: 'category',   label: 'Category' },
@@ -131,7 +142,9 @@ export default function BomSection({
 
   const toggleCol = (key) => {
     setVisibleCols(prev => {
-      const next = { ...prev, [key]: !prev[key] }
+      // Manufacturers keep their own MSRP/discount visibility (shown by default)
+      const k = isMfr && (key === 'msrp' || key === 'discount') ? `mfr_${key}` : key
+      const next = { ...prev, [k]: !col(key) }
       if (proposalId) localStorage.setItem(`bom_cols_${proposalId}`, JSON.stringify(next))
       return next
     })
@@ -143,7 +156,14 @@ export default function BomSection({
     setColMenuOpen(false)
   }
 
-  const col = (key) => visibleCols[key] !== false
+  const col = (key) => {
+    if (isMfr) {
+      if (key === 'your_cost' || key === 'vendor') return false
+      if (key === 'msrp' || key === 'discount') return visibleCols[`mfr_${key}`] !== false
+    }
+    return visibleCols[key] !== false
+  }
+  const fmtDisc = (item) => { const d = lineDiscount(item); return d == null ? '—' : `${d}%` }
 
   useEffect(() => {
     const handler = (e) => {
@@ -524,6 +544,8 @@ export default function BomSection({
                                 <div className="flex items-center gap-3">
                                   <span className="text-fp-muted text-xs">Qty: <span className="text-fp-text font-semibold">{item.quantity}</span></span>
                                   {col('your_cost') && item.your_cost_unit && <span className="text-fp-muted text-xs">Cost: ${fmt(item.your_cost_unit)}</span>}
+                                  {isMfr && col('msrp') && item.msrp_unit && <span className="text-fp-muted text-xs">MSRP: ${fmt(item.msrp_unit)}</span>}
+                                  {isMfr && col('discount') && lineDiscount(item) != null && <span className="text-fp-muted text-xs">−{fmtDisc(item)}</span>}
                                   {col('unit_price') && (
                                     <span className="text-xs">
                                       {canEdit && onSaveLinePrice && editingPrice?.type === 'bom' && editingPrice?.id === item.id ? (
@@ -589,8 +611,10 @@ export default function BomSection({
                           {col('vendor') && <th className="text-fp-muted text-left py-2 pr-4">Vendor</th>}
                           <th className="text-fp-muted text-right py-2 pr-4">Qty</th>
                           {col('your_cost') && <th className="text-fp-muted text-right py-2 pr-4">Your Cost</th>}
-                          {col('unit_price') && <th className="text-fp-muted text-right py-2 pr-4">Unit Price</th>}
-                          {col('msrp') && <th className="text-fp-muted text-right py-2 pr-4">MSRP</th>}
+                          {isMfr && col('msrp') && <th className="text-fp-muted text-right py-2 pr-4">MSRP</th>}
+                          {isMfr && col('discount') && <th className="text-fp-muted text-right py-2 pr-4">Discount</th>}
+                          {col('unit_price') && <th className="text-fp-muted text-right py-2 pr-4">{isMfr ? 'Dealer Price' : 'Unit Price'}</th>}
+                          {!isMfr && col('msrp') && <th className="text-fp-muted text-right py-2 pr-4">MSRP</th>}
                           {col('total') && <th className="text-fp-muted text-right py-2 pr-4">Total</th>}
                           {featureComplianceFields && <th className="text-fp-muted text-left py-2 pr-4">Lead Time</th>}
                           {featureComplianceFields && <th className="text-fp-muted text-left py-2 pr-4">COO</th>}
@@ -622,6 +646,8 @@ export default function BomSection({
                               {col('vendor') && <td className="text-fp-muted py-3 pr-4">{item.vendor}</td>}
                               <td className="text-fp-text py-3 pr-4 text-right">{item.quantity}</td>
                               {col('your_cost') && <td className="text-fp-muted py-3 pr-4 text-right">{item.your_cost_unit ? `$${fmt(item.your_cost_unit)}` : '—'}</td>}
+                              {isMfr && col('msrp') && <td className="text-fp-muted py-3 pr-4 text-right">{item.msrp_unit ? `$${fmt(item.msrp_unit)}` : '—'}</td>}
+                              {isMfr && col('discount') && <td className="text-fp-muted py-3 pr-4 text-right">{fmtDisc(item)}</td>}
                               {col('unit_price') && <td className="py-2 pr-4 text-right">
                                 {canEdit && onSaveLinePrice && editingPrice?.type === 'bom' && editingPrice?.id === item.id ? (
                                   <input
@@ -640,7 +666,7 @@ export default function BomSection({
                                   >${fmt(item.customer_price_unit)}</span>
                                 )}
                               </td>}
-                              {col('msrp') && <td className="text-fp-muted py-3 pr-4 text-right">{item.msrp_unit ? `$${fmt(item.msrp_unit)}` : '—'}</td>}
+                              {!isMfr && col('msrp') && <td className="text-fp-muted py-3 pr-4 text-right">{item.msrp_unit ? `$${fmt(item.msrp_unit)}` : '—'}</td>}
                               {col('total') && <td className="text-fp-text py-3 pr-4 text-right">${fmt(item.customer_price_total)}</td>}
                               {featureComplianceFields && <td className="text-fp-muted py-3 pr-4 text-sm">{item.lead_time || '—'}</td>}
                               {featureComplianceFields && <td className="text-fp-muted py-3 pr-4 text-sm">{item.country_of_origin || '—'}</td>}
@@ -999,6 +1025,23 @@ export default function BomSection({
                 .map((l, i) => ({ ...l, _idx: i }))
                 .filter(l => sectionId === 'general' ? !l.section_id : l.section_id === sectionId)
               const addLine = () => setEditLines(prev => [...prev, { ...newLineDefaults, section_id: sectionId === 'general' ? null : sectionId }])
+              // Manufacturer discount % off MSRP — typed as a draft, applied on blur (sets the dealer price)
+              const discountInput = (line, i, cls) => {
+                const k = `d_${i}`
+                const current = lineDiscount(line)
+                return (
+                  <input type="number" placeholder={parseFloat(line.msrp_unit) > 0 ? '0' : 'Set MSRP'} disabled={!(parseFloat(line.msrp_unit) > 0)}
+                    value={gpmDraft[k] !== undefined ? gpmDraft[k] : (current == null ? '' : String(current))}
+                    onChange={e => setGpmDraft(d => ({ ...d, [k]: e.target.value }))}
+                    onBlur={e => {
+                      const v = parseFloat(e.target.value)
+                      if (!isNaN(v) && v >= 0 && v <= 100) onUpdateEditLine(i, 'discount_percent', v)
+                      setGpmDraft(d => { const n = { ...d }; delete n[k]; return n })
+                    }}
+                    onKeyDown={e => { if (e.key === 'Enter') e.target.blur() }}
+                    className={cls + ' disabled:opacity-50'} />
+                )
+              }
               return (
                 <div className="mb-2">
                   {/* Mobile card layout */}
@@ -1027,6 +1070,7 @@ export default function BomSection({
                             </select>
                           </div>
                           {/* Vendor */}
+                          {!isMfr && <>
                           <select value={vendors.some(v => v.vendor_name === line.vendor) ? line.vendor : (line.vendor ? '__other__' : '')}
                             onChange={e => onUpdateEditLine(i, 'vendor', e.target.value === '__other__' ? '__custom__' : e.target.value)}
                             className={inputCls}>
@@ -1039,7 +1083,24 @@ export default function BomSection({
                               onChange={e => onUpdateEditLine(i, 'vendor', e.target.value || '__custom__')}
                               className="w-full bg-fp-inset text-fp-text border border-[#C8622A]/40 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand" />
                           )}
+                          </>}
                           {/* Costs */}
+                          {isMfr ? (
+                            <div className="grid grid-cols-3 gap-2">
+                              <div>
+                                <label className="text-fp-muted text-xs mb-1 block">MSRP</label>
+                                <input type="number" placeholder="0.00" value={line.msrp_unit || ''} onChange={e => onUpdateEditLine(i, 'msrp_unit', e.target.value)} className={inputCls} />
+                              </div>
+                              <div>
+                                <label className="text-fp-muted text-xs mb-1 block">Discount %</label>
+                                {discountInput(line, i, inputCls)}
+                              </div>
+                              <div>
+                                <label className="text-fp-muted text-xs mb-1 block">Dealer Price</label>
+                                <input type="number" placeholder="0.00" value={line.customer_price_unit || ''} onChange={e => onUpdateEditLine(i, 'customer_price_unit', e.target.value)} className="w-full bg-fp-inset text-[#C8622A] border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand font-semibold" />
+                              </div>
+                            </div>
+                          ) : (
                           <div className="grid grid-cols-3 gap-2">
                             <div>
                               <label className="text-fp-muted text-xs mb-1 block">Your Cost</label>
@@ -1068,7 +1129,8 @@ export default function BomSection({
                               <input type="number" placeholder="0.00" value={line.customer_price_unit || ''} onChange={e => onUpdateEditLine(i, 'customer_price_unit', e.target.value)} className="w-full bg-fp-inset text-[#C8622A] border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand font-semibold" />
                             </div>
                           </div>
-                          {featureMsrp && (
+                          )}
+                          {featureMsrp && !isMfr && (
                             <input type="number" placeholder="MSRP" value={line.msrp_unit || ''} onChange={e => onUpdateEditLine(i, 'msrp_unit', e.target.value)} className={inputCls} />
                           )}
                           {featureComplianceFields && (
@@ -1123,15 +1185,15 @@ export default function BomSection({
                                 })
                               }} />
                           </th>
-                          {['Item Name', 'Manufacturer', 'Part #', 'Qty', 'Unit', 'Category', 'Vendor', 'Your Cost'].map(h => (
+                          {(isMfr ? ['Item Name', 'Manufacturer', 'Part #', 'Qty', 'Unit', 'Category'] : ['Item Name', 'Manufacturer', 'Part #', 'Qty', 'Unit', 'Category', 'Vendor', 'Your Cost']).map(h => (
                             <th key={h} className="text-fp-muted text-left py-2 pr-2 font-normal text-xs">{h}</th>
                           ))}
-                          <th className="py-2 pr-2">
+                          {!isMfr && <th className="py-2 pr-2">
                             <span className="text-fp-muted font-normal text-xs whitespace-nowrap">
                               {markupMode === 'markup' ? 'Markup %' : 'GPM %'}
                             </span>
-                          </th>
-                          {['Customer Price', ...(featureMsrp ? ['MSRP'] : []), ...(featureComplianceFields ? ['Lead Time', 'COO', 'Berry'] : []), '🔄', ...(editSections.length > 0 ? ['Move'] : []), ''].map(h => (
+                          </th>}
+                          {[...(isMfr ? ['MSRP', 'Discount %', 'Dealer Price'] : ['Customer Price', ...(featureMsrp ? ['MSRP'] : [])]), ...(featureComplianceFields ? ['Lead Time', 'COO', 'Berry'] : []), '🔄', ...(editSections.length > 0 ? ['Move'] : []), ''].map(h => (
                             <th key={h} className="text-fp-muted text-left py-2 pr-2 font-normal text-xs">{h}</th>
                           ))}
                         </tr>
@@ -1191,6 +1253,19 @@ export default function BomSection({
                                   {categories.map(c => <option key={c}>{c}</option>)}
                                 </select>
                               </td>
+                              {isMfr ? (<>
+                              <td className="pr-2 py-1">
+                                <input type="number" placeholder="MSRP" value={line.msrp_unit || ''} onChange={e => onUpdateEditLine(i, 'msrp_unit', e.target.value)}
+                                  className="w-20 bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
+                              </td>
+                              <td className="pr-2 py-1">
+                                {discountInput(line, i, 'w-16 bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand')}
+                              </td>
+                              <td className="pr-2 py-1">
+                                <input type="number" placeholder="0.00" value={line.customer_price_unit || ''} onChange={e => onUpdateEditLine(i, 'customer_price_unit', e.target.value)}
+                                  className="w-20 bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
+                              </td>
+                              </>) : (<>
                               <td className="pr-2 py-1 min-w-[120px]">
                                 <select value={vendors.some(v => v.vendor_name === line.vendor) ? line.vendor : (line.vendor ? '__other__' : '')}
                                   onChange={e => onUpdateEditLine(i, 'vendor', e.target.value === '__other__' ? '__custom__' : e.target.value)}
@@ -1236,6 +1311,7 @@ export default function BomSection({
                                     className="w-20 bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
                                 </td>
                               )}
+                              </>)}
                               {featureComplianceFields && (
                                 <td className="pr-2 py-1">
                                   <input type="text" placeholder="Lead time" value={line.lead_time || ''} onChange={e => onUpdateEditLine(i, 'lead_time', e.target.value)}
@@ -1281,7 +1357,7 @@ export default function BomSection({
 
             return (
               <div className="space-y-6">
-                <div className="flex justify-end">
+                <div className={`flex justify-end ${isMfr ? 'hidden' : ''}`}>
                   <button
                     onClick={() => { setMarkupMode(m => m === 'markup' ? 'gpm' : 'markup'); setGpmDraft({}); setLaborGpmDraft({}) }}
                     className="text-xs text-fp-brand hover:text-fp-text transition-colors underline underline-offset-2 whitespace-nowrap"
@@ -1482,7 +1558,7 @@ export default function BomSection({
                               <span className="text-fp-muted">Materials: <span className="text-fp-text font-semibold">${secMat.toLocaleString('en-US',{minimumFractionDigits:2})}</span></span>
                               {section.include_labor && secLab > 0 && <span className="text-fp-muted">Labor: <span className="text-fp-text font-semibold">${secLab.toLocaleString('en-US',{minimumFractionDigits:2})}</span></span>}
                               {secShip > 0 && <span className="text-fp-muted">Shipping: <span className="text-fp-text font-semibold">${secShip.toLocaleString('en-US',{minimumFractionDigits:2})}</span></span>}
-                              <span className="text-fp-muted">Margin: <span className="text-[#C8622A] font-semibold">{secMargin}%</span></span>
+                              {!isMfr && <span className="text-fp-muted">Margin: <span className="text-[#C8622A] font-semibold">{secMargin}%</span></span>}
                             </div>
                             <span className="text-fp-muted">Section Total: <span className="text-fp-text font-bold">${secTotal.toLocaleString('en-US',{minimumFractionDigits:2})}</span></span>
                           </div>

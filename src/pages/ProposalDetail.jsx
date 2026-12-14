@@ -2420,7 +2420,7 @@ export default function ProposalDetail({ isAdmin }) {
           const temp = itemName; itemName = partNum; partNum = temp
         }
         const yourCost = clean(r['Your Cost'] || r['Your Cost (Unit)'] || r['your_cost_unit'] || r['Cost'] || '')
-        const rawCustomerPrice = clean(r['Customer Price'] || r['Customer Price (Unit)'] || r['customer_price_unit'] || r['SellPrice'] || '')
+        const rawCustomerPrice = clean(r['Customer Price'] || r['Customer Price (Unit)'] || r['customer_price_unit'] || r['SellPrice'] || r['Dealer Price'] || '')
         const qty = clean(r['Quantity'] || r['Qty'] || r['quantity'] || r['AreaQty'] || '1')
         const msrp = clean(r['MSRP'] || r['MSRP (Unit)'] || r['msrp_unit'] || r['msrp'] || r['List Price'] || r['List'] || '')
         const unit = String(r['Unit'] || r['unit'] || 'ea').trim().toLowerCase()
@@ -2494,7 +2494,21 @@ export default function ProposalDetail({ isAdmin }) {
   const handleExportBom = async (format) => {
     const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : '' }
     const sectionName = Object.fromEntries(sections.map(s => [s.id, s.name]))
-    const rows = lineItems.map(l => ({
+    const isMfr = orgType === 'manufacturer'
+    const rows = lineItems.map(l => isMfr ? ({
+      'Type': 'Material',
+      'Section': sectionName[l.section_id] || '',
+      'Item Name': l.item_name || '',
+      'Part Number': l.part_number_sku || '',
+      'Manufacturer': l.manufacturer || '',
+      'Category': l.category || '',
+      'Quantity': num(l.quantity),
+      'Unit': l.unit || 'ea',
+      'MSRP': num(l.msrp_unit),
+      'Discount %': lineDiscount(l) ?? '',
+      'Dealer Price': num(l.customer_price_unit),
+      'Total': num(l.customer_price_total),
+    }) : ({
       'Type': 'Material',
       'Section': sectionName[l.section_id] || '',
       'Item Name': l.item_name || '',
@@ -2524,7 +2538,7 @@ export default function ProposalDetail({ isAdmin }) {
     if (!rows.length) { alert('This BOM is empty.'); return }
 
     const ws = XLSX.utils.json_to_sheet(rows)
-    ws['!cols'] = [10, 16, 44, 18, 16, 16, 9, 6, 11, 11, 9, 14, 12, 18].map(wch => ({ wch }))
+    ws['!cols'] = (isMfr ? [10, 16, 44, 18, 16, 16, 9, 6, 11, 11, 13, 12] : [10, 16, 44, 18, 16, 16, 9, 6, 11, 11, 9, 14, 12, 18]).map(wch => ({ wch }))
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'BOM')
     const base = [proposal?.quote_number, proposal?.proposal_name || 'BOM'].filter(Boolean).join(' ')
@@ -2787,6 +2801,17 @@ export default function ProposalDetail({ isAdmin }) {
     setEditLines(prev => {
       const updated = [...prev]
       const before = updated[index]
+      if (field === 'discount_percent') {
+        // Manufacturer: discount % off MSRP sets the dealer price (not stored on the line — it's derived)
+        const msrp = parseFloat(before.msrp_unit) || 0
+        if (!(msrp > 0)) return prev
+        const price = Math.round(msrp * (1 - (parseFloat(value) || 0) / 100) * 100) / 100
+        const cost = parseFloat(before.your_cost_unit) || 0
+        updated[index] = { ...before, customer_price_unit: price.toFixed(2),
+          markup_percent: cost > 0 ? ((price / cost - 1) * 100).toFixed(1) : '0',
+          customer_price_total: (price * (parseFloat(before.quantity) || 0)).toFixed(2) }
+        return updated
+      }
       updated[index] = { ...updated[index], [field]: value }
       const tierLine = orgType === 'manufacturer' && parseFloat(before.msrp_unit) > 0
       if (tierLine && field === 'your_cost_unit') {
@@ -3027,7 +3052,7 @@ export default function ProposalDetail({ isAdmin }) {
       lead_time: l.lead_time || null,
       country_of_origin: l.country_of_origin || null,
       berry_compliance: l.berry_compliance || null,
-      pricing_status: l.your_cost_unit ? 'Confirmed' : 'Needs Pricing', recurring: l.recurring || false,
+      pricing_status: l.your_cost_unit || (orgType === 'manufacturer' && parseFloat(l.customer_price_unit) > 0) ? 'Confirmed' : 'Needs Pricing', recurring: l.recurring || false,
       org_id: proposal?.org_id || null,
       section_id: l.section_id ? (sectionIdMap[l.section_id] || l.section_id) : null, // temp section ids → real ids
       sort_order: sortIdx,
@@ -4027,7 +4052,7 @@ const analyzeDrawing = async () => {
       const pdfHead = isLumpSum
         ? [['Item', 'Part #', 'Qty', ...complianceCols]]
         : tierPdf
-          ? [['Item', 'Part #', 'Qty', 'MSRP', 'Discount', 'Your Cost', 'Total', ...complianceCols]]
+          ? [['Item', 'Part #', 'Qty', 'MSRP', 'Discount', 'Dealer Price', 'Total', ...complianceCols]]
         : showMsrpCol
           ? [['Item', 'Part #', 'Qty', 'MSRP', 'Unit Price', 'Total', ...complianceCols]]
           : [['Item', 'Part #', 'Qty', 'Unit Price', 'Total', ...complianceCols]]
