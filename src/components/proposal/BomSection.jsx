@@ -45,6 +45,7 @@ export default function BomSection({
   onAddSectionLaborLine,
   onRemoveSectionLaborLine,
   onExcelUpload,
+  onExportBom,
   onOpenCatalogSearch,
   onOpenOrderModal,
   onOpenPOModal,
@@ -370,6 +371,18 @@ export default function BomSection({
                     Upload Excel
                     <input type="file" accept=".xlsx,.xls,.csv" onChange={e => { setMoreOpen(false); onExcelUpload(e) }} className="hidden" />
                   </label>
+                  {onExportBom && lineItems.length > 0 && (
+                    <>
+                      <button onClick={() => { setMoreOpen(false); onExportBom('xlsx') }}
+                        className="w-full text-left px-4 py-2.5 text-sm text-fp-text hover:bg-fp-inset transition-colors">
+                        Export Excel
+                      </button>
+                      <button onClick={() => { setMoreOpen(false); onExportBom('csv') }}
+                        className="w-full text-left px-4 py-2.5 text-sm text-fp-text hover:bg-fp-inset transition-colors">
+                        Export CSV
+                      </button>
+                    </>
+                  )}
                   {orgType === 'manufacturer' && (
                     <button onClick={() => { setMoreOpen(false); onOpenCatalogSearch() }}
                       className="w-full text-left px-4 py-2.5 text-sm text-fp-text hover:bg-fp-inset transition-colors">

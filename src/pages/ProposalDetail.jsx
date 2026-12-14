@@ -44,7 +44,7 @@ import TermsSection from '../components/proposal/TermsSection'
 import { htmlToPlain, renderHtmlToPdf } from '../components/proposal/RichTextEditor'
 import CatalogSearch from '../components/CatalogSearch'
 import PartnerPricingBar from '../components/proposal/PartnerPricingBar'
-import { fetchTiers, priceCatalogProduct, lineDiscount } from '../lib/pricingTiers'
+import { fetchTiers, priceCatalogProduct, lineDiscount, discountFor } from '../lib/pricingTiers'
 import { APP_BASE_URL } from '../config'
 import { copyTags } from '../components/tags/tags'
 import FollowupsPanel from '../components/proposal/FollowupsPanel'
@@ -2376,7 +2376,7 @@ export default function ProposalDetail({ isAdmin }) {
           laborRows.push(r)
           return false
         }
-        return r['Item Name'] || r['item_name'] || r['Part #'] || r['part_number_sku'] || r['ShortDescription'] || r['Model or Labor/Fee Name']
+        return r['Item Name'] || r['item_name'] || r['Part Number'] || r['Part #'] || r['part_number_sku'] || r['ShortDescription'] || r['Model or Labor/Fee Name']
       })
 
       // Map labor/fee rows into the proposal labor_items format
@@ -2388,7 +2388,7 @@ export default function ProposalDetail({ isAdmin }) {
           const yourCost = clean(r['Cost'] || r['Your Cost'] || r['your_cost_unit'] || '')
           const sellPrice = clean(r['SellPrice'] || r['Customer Price'] || r['customer_price_unit'] || '')
           const unit = itemType === 'fee' ? 'ea' : 'hr'
-          let markup = '35'
+          let markup = clean(r['Markup %'] || r['markup_percent'] || '') || '35'
           if (yourCost && sellPrice && parseFloat(yourCost) > 0) {
             markup = (((parseFloat(sellPrice) / parseFloat(yourCost)) - 1) * 100).toFixed(1)
           }
@@ -2397,6 +2397,20 @@ export default function ProposalDetail({ isAdmin }) {
         }).filter(l => l.role)
         if (offersLabor) setLaborItems(prev => [...prev.filter(l => l.role), ...newLaborItems])
       }
+
+      // Manufacturers price off MSRP at the partner tier, not cost + markup. Match uploaded rows to the
+      // catalog so a missing MSRP / category (category discounts) / not-discountable flag fills in.
+      const tierPricing = orgType === 'manufacturer'
+      const byPart = new Map(), byName = new Map()
+      if (tierPricing) {
+        const { data: products } = await supabase.from('products')
+          .select('part_number, name, msrp, your_cost, category, discountable').eq('org_id', profile.org_id).eq('active', true)
+        ;(products || []).forEach(p => {
+          if (p.part_number) byPart.set(p.part_number.trim().toLowerCase(), p)
+          if (p.name) byName.set(p.name.trim().toLowerCase(), p)
+        })
+      }
+      let tierPriced = 0
 
       const mapped = filteredRows.map(r => {
         let itemName = r['Item Name'] || r['item_name'] || r['ShortDescription'] || ''
@@ -2408,6 +2422,7 @@ export default function ProposalDetail({ isAdmin }) {
         const yourCost = clean(r['Your Cost'] || r['Your Cost (Unit)'] || r['your_cost_unit'] || r['Cost'] || '')
         const rawCustomerPrice = clean(r['Customer Price'] || r['Customer Price (Unit)'] || r['customer_price_unit'] || r['SellPrice'] || '')
         const qty = clean(r['Quantity'] || r['Qty'] || r['quantity'] || r['AreaQty'] || '1')
+        const msrp = clean(r['MSRP'] || r['MSRP (Unit)'] || r['msrp_unit'] || r['msrp'] || r['List Price'] || r['List'] || '')
         const unit = String(r['Unit'] || r['unit'] || 'ea').trim().toLowerCase()
         const vendor = r['Vendor'] || r['vendor'] || r['Supplier'] || ''
         const manufacturer = String(r['Manufacturer'] || r['manufacturer'] || r['Mfr'] || r['Brand'] || '').trim() || null
@@ -2423,14 +2438,45 @@ export default function ProposalDetail({ isAdmin }) {
         if ((!finalCustomerPrice || parseFloat(finalCustomerPrice) === 0) && yourCost && markup) {
           finalCustomerPrice = (parseFloat(yourCost) * (1 + parseFloat(markup) / 100)).toFixed(2)
         }
+        let category = String(r['Category'] || r['category'] || '').trim()
+        let lineCost = yourCost
+        let lineMsrp = msrp && parseFloat(msrp) > 0 ? msrp : ''
+        let status = yourCost ? 'Confirmed' : 'Needs Pricing'
+
+        if (tierPricing) {
+          const prod = (partNum && byPart.get(partNum.trim().toLowerCase())) || byName.get(String(itemName).trim().toLowerCase())
+          if (!lineMsrp && parseFloat(prod?.msrp) > 0) lineMsrp = String(prod.msrp)
+          if (!lineCost && parseFloat(prod?.your_cost) > 0) lineCost = String(prod.your_cost)
+          if (!category && prod?.category) category = prod.category
+          if (lineMsrp) {
+            const pct = discountFor({ category, discountable: prod?.discountable }, activeTier, dealRegPoints)
+            const price = Math.round(parseFloat(lineMsrp) * (1 - pct / 100) * 100) / 100
+            const cost = parseFloat(lineCost) || 0
+            finalCustomerPrice = price.toFixed(2)
+            markup = cost > 0 ? ((price / cost - 1) * 100).toFixed(1) : '0'
+            status = 'Confirmed'
+            tierPriced++
+          }
+        }
+
         return {
           proposal_id: id, item_name: itemName, part_number_sku: partNum, quantity: qty || '1', unit: unit || 'ea',
-          category: r['Category'] || r['category'] || '', vendor, manufacturer,
-          your_cost_unit: yourCost, markup_percent: markup, customer_price_unit: finalCustomerPrice,
+          category, vendor, manufacturer,
+          your_cost_unit: lineCost, msrp_unit: lineMsrp,
+          markup_percent: markup, customer_price_unit: finalCustomerPrice,
           customer_price_total: finalCustomerPrice && qty ? (parseFloat(finalCustomerPrice) * parseFloat(qty)).toFixed(2) : '',
-          pricing_status: yourCost ? 'Confirmed' : 'Needs Pricing'
+          pricing_status: status
         }
       })
+
+      if (tierPricing && tierPriced) {
+        // Remember which tier priced this quote, same as adding from the catalog
+        if (activeTier && !partnerPricing.pricing_tier_id) savePartnerPricing({ pricing_tier_id: activeTier.id })
+        const noMsrp = mapped.length - tierPriced
+        alert(`${tierPriced} item${tierPriced === 1 ? '' : 's'} priced at ${activeTier ? activeTier.name : 'MSRP'}${activeTier && dealRegPoints ? ` + ${dealRegPoints} pts registered deal` : ''}.`
+          + (noMsrp ? ` ${noMsrp} had no MSRP (in the file or your catalog) and use cost + markup — check them.` : '')
+          + ' Review, then Save.')
+      }
 
       setEditLines(mapped)
       setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))
@@ -2438,6 +2484,61 @@ export default function ProposalDetail({ isAdmin }) {
     } catch (err) {
       console.error('Excel upload error:', err)
       alert('Could not read Excel file')
+    } finally {
+      e.target.value = '' // lets the same file be picked again
+    }
+  }
+
+  // Export the saved BOM (materials + labor) as Excel or CSV. Columns match what Upload Excel reads,
+  // so an exported file can be edited and uploaded back.
+  const handleExportBom = async (format) => {
+    const num = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : '' }
+    const sectionName = Object.fromEntries(sections.map(s => [s.id, s.name]))
+    const rows = lineItems.map(l => ({
+      'Type': 'Material',
+      'Section': sectionName[l.section_id] || '',
+      'Item Name': l.item_name || '',
+      'Part Number': l.part_number_sku || '',
+      'Manufacturer': l.manufacturer || '',
+      'Category': l.category || '',
+      'Quantity': num(l.quantity),
+      'Unit': l.unit || 'ea',
+      'MSRP': num(l.msrp_unit),
+      'Your Cost': num(l.your_cost_unit),
+      'Markup %': num(l.markup_percent),
+      'Customer Price': num(l.customer_price_unit),
+      'Total': num(l.customer_price_total),
+      'Vendor': l.vendor || '',
+    }))
+    if (offersLabor) {
+      const laborRow = (lab, section) => ({
+        'Type': lab.unit === 'ea' ? 'Fee' : 'Labor', 'Section': section, 'Item Name': lab.role,
+        'Part Number': '', 'Manufacturer': '', 'Category': '',
+        'Quantity': num(lab.quantity), 'Unit': lab.unit || 'hr', 'MSRP': '',
+        'Your Cost': num(lab.your_cost), 'Markup %': num(lab.markup),
+        'Customer Price': '', 'Total': num(lab.customer_price), 'Vendor': '',
+      })
+      laborItems.filter(l => l.role).forEach(l => rows.push(laborRow(l, '')))
+      sections.forEach(s => (s.labor_items || []).filter(l => l.role).forEach(l => rows.push(laborRow(l, s.name))))
+    }
+    if (!rows.length) { alert('This BOM is empty.'); return }
+
+    const ws = XLSX.utils.json_to_sheet(rows)
+    ws['!cols'] = [10, 16, 44, 18, 16, 16, 9, 6, 11, 11, 9, 14, 12, 18].map(wch => ({ wch }))
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'BOM')
+    const base = [proposal?.quote_number, proposal?.proposal_name || 'BOM'].filter(Boolean).join(' ')
+      .replace(/[\\/:*?"<>|]+/g, '').trim().slice(0, 80) || 'BOM'
+    try {
+      if (format === 'csv') {
+        // BOM prefix so Excel opens accented characters correctly
+        await nativeDownload(`${base} - BOM.csv`, new Blob(['﻿' + XLSX.utils.sheet_to_csv(ws)], { type: 'text/csv' }), 'text/csv')
+      } else {
+        const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' })
+        await nativeDownload(`${base} - BOM.xlsx`, new Uint8Array(out), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      }
+    } catch (err) {
+      if (!/cancel/i.test(err?.message || '')) alert('Could not export the BOM: ' + (err?.message || err))
     }
   }
 
@@ -2685,8 +2786,22 @@ export default function ProposalDetail({ isAdmin }) {
     const defaultMkp = parseFloat(profile?.default_markup_percent) || 35
     setEditLines(prev => {
       const updated = [...prev]
+      const before = updated[index]
       updated[index] = { ...updated[index], [field]: value }
-      if (field === 'your_cost_unit' || field === 'markup_percent') {
+      const tierLine = orgType === 'manufacturer' && parseFloat(before.msrp_unit) > 0
+      if (tierLine && field === 'your_cost_unit') {
+        // Manufacturer lines are priced off MSRP — changing cost moves the margin, not the price
+        const cost = parseFloat(value) || 0
+        const cp = parseFloat(updated[index].customer_price_unit) || 0
+        updated[index].markup_percent = cost > 0 && cp > 0 ? ((cp / cost - 1) * 100).toFixed(1) : '0'
+      } else if (orgType === 'manufacturer' && field === 'msrp_unit' && parseFloat(value) > 0) {
+        // New MSRP keeps the line's current discount (tier, registered deal, or not-discountable 0%)
+        const pct = parseFloat(before.msrp_unit) > 0 ? (lineDiscount(before) ?? 0) : discountFor({ category: before.category }, activeTier, dealRegPoints)
+        const price = Math.round(parseFloat(value) * (1 - pct / 100) * 100) / 100
+        const cost = parseFloat(updated[index].your_cost_unit) || 0
+        updated[index].customer_price_unit = price.toFixed(2)
+        updated[index].markup_percent = cost > 0 ? ((price / cost - 1) * 100).toFixed(1) : '0'
+      } else if (field === 'your_cost_unit' || field === 'markup_percent') {
         const cost = parseFloat(updated[index].your_cost_unit) || 0
         const rawMarkup = updated[index].markup_percent
         const markup = rawMarkup !== '' && rawMarkup != null ? (parseFloat(rawMarkup) || 0) : defaultMkp
@@ -4505,6 +4620,7 @@ const analyzeDrawing = async () => {
           defaultMarkup={parseFloat(profile?.default_markup_percent) || 35}
           onRemoveSectionLaborLine={removeSectionLaborLine}
           onExcelUpload={handleExcelUpload}
+          onExportBom={handleExportBom}
           onOpenCatalogSearch={() => setShowCatalogSearch(true)}
           onOpenOrderModal={() => setShowOrderModal(true)}
           onOpenPOModal={() => setShowPOModal(true)}
