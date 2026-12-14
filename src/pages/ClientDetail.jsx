@@ -809,7 +809,8 @@ const deleteMeeting = async (meetingId) => {
           ]
           const overflowTabs = [
             { key: 'subscriptions', label: 'Subscriptions',  count: subscriptions.length },
-            { key: 'tickets',       label: 'Service Tickets', count: clientTickets.length },
+            ...(profile?.organizations?.org_type !== 'manufacturer'
+              ? [{ key: 'tickets', label: 'Service Tickets', count: clientTickets.length }] : []),
             { key: 'meetings',      label: 'Meetings',        count: clientMeetings.length },
             { key: 'emails',        label: 'Emails',          count: clientEmails.length },
             { key: 'tasks',         label: 'Tasks',           count: null },
