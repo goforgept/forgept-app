@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
-import { priceCatalogProduct, subscriptionLineFields, subscriptionTerms, termLabel } from '../lib/pricingTiers'
+import { priceCatalogProduct, subscriptionLineFields, subscriptionTerm, termLabel } from '../lib/pricingTiers'
 
 export default function CatalogSearch({ orgId, onAdd, onClose, tier = null, extraPoints = 0 }) {
   const [products, setProducts] = useState([])
@@ -98,8 +98,8 @@ export default function CatalogSearch({ orgId, onAdd, onClose, tier = null, extr
                       <p className="text-fp-muted text-xs mt-0.5 truncate">{product.description}</p>
                     )}
                     <div className="flex gap-4 mt-1">
-                      {subscriptionTerms(product) && (
-                        <span className="text-blue-400 text-xs">Subscription · {Object.keys(subscriptionTerms(product)).map(termLabel).join(' / ')}</span>
+                      {subscriptionTerm(product) && (
+                        <span className="text-blue-400 text-xs">Subscription · {termLabel(subscriptionTerm(product))} term</span>
                       )}
                       {product.msrp && <span className="text-fp-muted text-xs">MSRP {fmt(product.msrp)}</span>}
                       {tier && product.msrp > 0 && (() => { const pr = priceCatalogProduct(product, tier, extraPoints); return (

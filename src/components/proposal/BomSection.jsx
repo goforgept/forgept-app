@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react'
-import { lineDiscount, termPricesOf, termLabel } from '../../lib/pricingTiers'
+import { lineDiscount, termLabel } from '../../lib/pricingTiers'
 
 export default function BomSection({
   proposalId,
@@ -109,17 +109,6 @@ export default function BomSection({
 
   // Manufacturers sell off MSRP at a partner tier: lines show MSRP, discount and dealer price — no cost/markup/vendor
   const isMfr = orgType === 'manufacturer'
-  // Subscription lines (manufacturer catalog): pick the prepaid term, which sets the MSRP
-  const termSelect = (line, i, cls = '') => {
-    const terms = isMfr ? termPricesOf(line) : {}
-    if (!Object.keys(terms).length) return null
-    return (
-      <select value={line.term_months || ''} onChange={e => onUpdateEditLine(i, 'term_months', e.target.value)} title="Prepaid term — auto-renews for the same term"
-        className={`bg-fp-inset text-fp-text border border-fp-border rounded px-1 py-0.5 text-xs focus:outline-none focus:border-fp-brand ${cls}`}>
-        {Object.keys(terms).map(m => <option key={m} value={m}>{termLabel(m)}</option>)}
-      </select>
-    )
-  }
   const termBadge = (item) => isMfr && item.term_months
     ? <span className="text-blue-400 text-xs whitespace-nowrap" title="Prepaid term — auto-renews for the same term">{termLabel(item.term_months)} term</span>
     : null
@@ -1166,8 +1155,8 @@ export default function BomSection({
                             <label className="flex items-center gap-1.5 text-xs text-fp-muted cursor-pointer">
                               <input type="checkbox" checked={!!line.recurring} onChange={e => onUpdateEditLine(i, 'recurring', e.target.checked)} className="accent-fp-brand cursor-pointer" />
                               Recurring
+                              {termBadge(line) && <> · {termBadge(line)}</>}
                             </label>
-                            {termSelect(line, i)}
                             <div className="flex-1" />
                             {editSections.length > 0 && (
                               <button onClick={() => onMoveLineToSection(i)}
@@ -1350,7 +1339,7 @@ export default function BomSection({
                               <td className="py-1 text-center">
                                 <div className="flex flex-col items-center gap-1">
                                   <input type="checkbox" checked={!!line.recurring} onChange={e => onUpdateEditLine(i, 'recurring', e.target.checked)} className="accent-fp-brand cursor-pointer" title="Recurring" />
-                                  {termSelect(line, i)}
+                                  {termBadge(line)}
                                 </div>
                               </td>
                               {editSections.length > 0 && (

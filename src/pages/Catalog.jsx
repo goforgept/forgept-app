@@ -4,16 +4,14 @@ import Sidebar from '../components/Sidebar'
 import * as XLSX from 'xlsx'
 import PricingTiersModal from '../components/PricingTiersModal'
 import { useProfile } from '../context/ProfileContext'
-import { SUBSCRIPTION_TERMS, termLabel, termPricesOf } from '../lib/pricingTiers'
+import { SUBSCRIPTION_TERMS, termLabel, subscriptionTerm } from '../lib/pricingTiers'
 
 const emptyForm = {
   name: '', part_number: '', description: '', category: '',
   unit: 'ea', msrp: '', your_cost: '', default_markup_percent: '35', discountable: true,
-  // Manufacturer subscriptions: an MSRP per prepaid term (form-only keys, saved as term_prices)
-  is_subscription: false, term_12: '', term_36: '', term_60: '',
+  // Manufacturer subscriptions: each term is its own SKU — '' = one-time, else the prepaid term in months
+  term_months: '',
 }
-const TERM_KEYS = ['term_12', 'term_36', 'term_60']
-const money = (v) => parseFloat(String(v ?? '').replace(/[$,]/g, '')) || 0
 
 export default function Catalog({ isAdmin, featureProposals = true, featureCRM = false }) {
   const [products, setProducts] = useState([])
@@ -37,9 +35,9 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
   const isMfr = profile?.organizations?.org_type === 'manufacturer'
   // Drop cost/markup from what manufacturers save, so any stored values are left untouched
   const withoutCost = (row) => { if (!isMfr) return row; const { your_cost: _c, default_markup_percent: _m, ...rest } = row; return rest }
-  // Form → products row. Subscription fields are manufacturer-only; a subscription's MSRP is its shortest term's price.
+  // Form → products row. Subscription fields are manufacturer-only.
   const toRow = (f) => {
-    const { is_subscription, term_12, term_36, term_60, ...rest } = f
+    const { term_months, ...rest } = f
     const row = withoutCost({
       ...rest,
       msrp: parseFloat(f.msrp) || null,
@@ -47,29 +45,20 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
       default_markup_percent: parseFloat(f.default_markup_percent) || 35,
     })
     if (!isMfr) return row
-    const terms = {}
-    ;[[12, term_12], [36, term_36], [60, term_60]].forEach(([m, v]) => { if (money(v) > 0) terms[m] = money(v) })
-    const sub = !!is_subscription && Object.keys(terms).length > 0
-    return { ...row, is_subscription: sub, term_prices: sub ? terms : null, ...(sub ? { msrp: terms[Object.keys(terms)[0]] } : {}) }
+    const m = parseInt(term_months) || null
+    return { ...row, is_subscription: !!m, term_months: m }
   }
-  const formFromProduct = (p) => {
-    const t = termPricesOf(p)
-    return {
-      name: p.name, part_number: p.part_number || '', description: p.description || '', category: p.category || '', unit: p.unit || 'ea',
-      msrp: p.msrp || '', your_cost: p.your_cost || '', default_markup_percent: p.default_markup_percent || '35', discountable: p.discountable !== false,
-      is_subscription: !!p.is_subscription, term_12: t[12] || '', term_36: t[36] || '', term_60: t[60] || '',
-    }
-  }
-  const termInputs = (f, setF, small = false) => (
-    <div className={`flex gap-2 ${small ? '' : 'flex-wrap'}`}>
-      {SUBSCRIPTION_TERMS.map(m => (
-        <label key={m} className="flex flex-col text-fp-muted text-xs">
-          {small ? termLabel(m) : `MSRP ${termLabel(m)}`}
-          <input type="text" inputMode="decimal" value={f[`term_${m}`]} onChange={e => setF(prev => ({ ...prev, [`term_${m}`]: e.target.value }))}
-            placeholder="—" className={`${small ? 'w-20 px-2 py-1 text-xs' : 'w-28 px-3 py-2 text-sm'} bg-fp-inset text-fp-text border border-fp-border rounded focus:outline-none focus:border-fp-brand`} />
-        </label>
-      ))}
-    </div>
+  const formFromProduct = (p) => ({
+    name: p.name, part_number: p.part_number || '', description: p.description || '', category: p.category || '', unit: p.unit || 'ea',
+    msrp: p.msrp || '', your_cost: p.your_cost || '', default_markup_percent: p.default_markup_percent || '35', discountable: p.discountable !== false,
+    term_months: subscriptionTerm(p) || '',
+  })
+  const termSelect = (f, setF, small = false) => (
+    <select value={f.term_months || ''} onChange={e => setF(prev => ({ ...prev, term_months: e.target.value }))} aria-label="Billing"
+      className={`${small ? 'px-1 py-0.5 text-xs' : 'px-3 py-2 text-sm'} bg-fp-inset text-fp-text border border-fp-border rounded focus:outline-none focus:border-fp-brand`}>
+      <option value="">One-time</option>
+      {SUBSCRIPTION_TERMS.map(m => <option key={m} value={m}>Subscription · {termLabel(m)}</option>)}
+    </select>
   )
 
   useEffect(() => { fetchData() }, [])
@@ -97,7 +86,6 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
     if (!form.name) { setError('Product name is required'); return }
     setSaving(true)
     setError(null)
-    if (isMfr && form.is_subscription && !TERM_KEYS.some(k => money(form[k]) > 0)) { setError('Enter a price for at least one term'); setSaving(false); return }
     const { error } = await supabase.from('products').insert({ ...toRow(form), org_id: orgId })
     if (error) { setError(error.message); setSaving(false); return }
     setSuccess('Product added')
@@ -108,7 +96,6 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
   }
 
   const handleEdit = async (id) => {
-    if (isMfr && editForm.is_subscription && !TERM_KEYS.some(k => money(editForm[k]) > 0)) { setError('Enter a price for at least one term'); return }
     const { error } = await supabase.from('products').update(toRow(editForm)).eq('id', id)
     if (error) { setError(error.message); return }
     setSuccess('Product updated')
@@ -123,10 +110,10 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
 
   const downloadTemplate = () => {
     const headers = isMfr
-      ? ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Discountable', 'Subscription', 'MSRP 1yr', 'MSRP 3yr', 'MSRP 5yr']
+      ? ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Discountable', 'Term (years)']
       : ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Your Cost', 'Default Markup %', 'Discountable']
     const example = isMfr
-      ? ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', 'Yes', '', '', '', '']
+      ? ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', 'Yes', '']
       : ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', '50.00', '35', 'Yes']
     const ws = XLSX.utils.aoa_to_sheet([headers, example])
     const wb = XLSX.utils.book_new()
@@ -153,15 +140,13 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
         return String(val).replace(/[$,%]/g, '').replace(/,/g, '').trim()
       }
 
-      // Manufacturers: "MSRP 1yr / 3yr / 5yr" columns make it a subscription (or "Subscription" = Yes with term prices)
+      // Manufacturers: a "Term (years)" column makes the SKU a subscription (1, "3 yr", "36 mo"); blank = one-time
       const subscriptionFromRow = (r) => {
-        const terms = {}
-        ;[[12, ['MSRP 1yr', 'MSRP 1 yr', '1yr', '1 Year']], [36, ['MSRP 3yr', 'MSRP 3 yr', '3yr', '3 Year']], [60, ['MSRP 5yr', 'MSRP 5 yr', '5yr', '5 Year']]]
-          .forEach(([m, keys]) => { const v = parseFloat(clean(keys.map(k => r[k]).find(x => x !== undefined && x !== ''))); if (v > 0) terms[m] = v })
-        const flagged = String(r['Subscription'] ?? r['subscription'] ?? '').trim()
-        const sub = Object.keys(terms).length > 0 && !/^(no|n|false|0)$/i.test(flagged)
+        const raw = String(r['Term (years)'] ?? r['Term'] ?? r['term'] ?? r['Term (months)'] ?? r['term_months'] ?? '').toLowerCase()
+        const n = parseFloat(raw)
+        const m = !(n > 0) ? null : (/mo/.test(raw) || 'term (months)' in r || n > 10) ? Math.round(n) : Math.round(n * 12)
         // Same keys on every row so the bulk insert never mixes column sets
-        return sub ? { is_subscription: true, term_prices: terms, msrp: terms[Object.keys(terms)[0]] } : { is_subscription: false, term_prices: null }
+        return { is_subscription: !!m, term_months: m }
       }
 
       const parsed = rows.filter(r => r['Name'] || r['name']).map(r => withoutCost({
@@ -252,7 +237,7 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
           <div className="bg-fp-card rounded-xl p-6">
             <h3 className="text-fp-text font-bold mb-4">New Product</h3>
             <div className="grid grid-cols-3 gap-4 mb-4">
-              {fields.filter(([field]) => !(isMfr && form.is_subscription && field === 'msrp')).map(([field, label, required]) => (
+              {fields.map(([field, label, required]) => (
                 <div key={field}>
                   <label className="text-fp-muted text-xs mb-1 block">{label}{required && <span className="text-[#C8622A]"> *</span>}</label>
                   <input type="text" value={form[field]} onChange={e => setForm(prev => ({ ...prev, [field]: e.target.value }))}
@@ -265,12 +250,10 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
               Partner tier discounts apply <span className="text-fp-muted text-xs">(untick for training, services or anything always sold at MSRP)</span>
             </label>
             {isMfr && (
-              <div className="mb-4 space-y-2">
-                <label className="flex items-center gap-2 text-fp-text text-sm cursor-pointer">
-                  <input type="checkbox" checked={!!form.is_subscription} onChange={e => setForm(prev => ({ ...prev, is_subscription: e.target.checked }))} />
-                  Subscription <span className="text-fp-muted text-xs">(prepaid term, billed in full, auto-renews for the same term — leave a term blank if you don't sell it)</span>
-                </label>
-                {form.is_subscription && termInputs(form, setForm)}
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <label className="text-fp-text text-sm" htmlFor="new-product-term">Billing</label>
+                <span id="new-product-term">{termSelect(form, setForm)}</span>
+                <span className="text-fp-muted text-xs">Subscription = prepaid term billed in full at MSRP, auto-renews for the same term. Make each term its own SKU.</span>
               </div>
             )}
             <button onClick={handleAdd} disabled={saving || !form.name}
@@ -326,20 +309,13 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                       <tr key={p.id} className="border-b border-fp-border/30">
                         {['name', 'part_number', 'category', 'unit', 'msrp', ...(isMfr ? [] : ['your_cost', 'default_markup_percent'])].map(field => (
                           <td key={field} className="pr-2 py-1">
-                            {field === 'msrp' && isMfr && editForm.is_subscription ? termInputs(editForm, setEditForm, true) : (
                             <input type="text" value={editForm[field]} onChange={e => setEditForm(prev => ({ ...prev, [field]: e.target.value }))}
                               className="w-full bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
-                            )}
+                            {field === 'msrp' && isMfr && <div className="mt-1">{termSelect(editForm, setEditForm, true)}</div>}
                           </td>
                         ))}
                         <td className="pr-2 py-1 text-center">
                           <input type="checkbox" aria-label="Discountable" checked={editForm.discountable !== false} onChange={e => setEditForm(prev => ({ ...prev, discountable: e.target.checked }))} />
-                          {isMfr && (
-                            <label className="flex items-center justify-center gap-1 text-fp-muted text-xs mt-1 cursor-pointer whitespace-nowrap">
-                              <input type="checkbox" checked={!!editForm.is_subscription} onChange={e => setEditForm(prev => ({ ...prev, is_subscription: e.target.checked }))} />
-                              Subscription
-                            </label>
-                          )}
                         </td>
                         <td className="py-1">
                           <div className="flex gap-2">
@@ -355,12 +331,8 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                         <td className="text-fp-muted py-3 pr-4">{p.category || '—'}</td>
                         <td className="text-fp-muted py-3 pr-4">{p.unit || 'ea'}</td>
                         <td className="text-fp-text py-3 pr-4">
-                          {isMfr && p.is_subscription && Object.keys(termPricesOf(p)).length ? (
-                            <div className="text-xs space-y-0.5">
-                              <span className="text-blue-400">Subscription</span>
-                              {Object.entries(termPricesOf(p)).map(([m, v]) => <div key={m} className="whitespace-nowrap">{termLabel(m)} {fmt(v)}</div>)}
-                            </div>
-                          ) : fmt(p.msrp)}
+                          {fmt(p.msrp)}
+                          {isMfr && subscriptionTerm(p) && <div className="text-blue-400 text-xs whitespace-nowrap">Subscription · {termLabel(subscriptionTerm(p))}</div>}
                         </td>
                         {!isMfr && <td className="text-[#C8622A] py-3 pr-4 font-semibold">{fmt(p.your_cost)}</td>}
                         {!isMfr && <td className="text-fp-muted py-3 pr-4">{p.default_markup_percent ? `${p.default_markup_percent}%` : '—'}</td>}

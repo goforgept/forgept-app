@@ -44,7 +44,7 @@ import TermsSection from '../components/proposal/TermsSection'
 import { htmlToPlain, renderHtmlToPdf } from '../components/proposal/RichTextEditor'
 import CatalogSearch from '../components/CatalogSearch'
 import PartnerPricingBar from '../components/proposal/PartnerPricingBar'
-import { fetchTiers, priceCatalogProduct, lineDiscount, discountFor, subscriptionLineFields, subscriptionTerms, termPricesOf, termLabel, addMonths } from '../lib/pricingTiers'
+import { fetchTiers, priceCatalogProduct, lineDiscount, discountFor, subscriptionLineFields, subscriptionTerm, termLabel, addMonths } from '../lib/pricingTiers'
 import { APP_BASE_URL } from '../config'
 import { copyTags } from '../components/tags/tags'
 import FollowupsPanel from '../components/proposal/FollowupsPanel'
@@ -1368,7 +1368,7 @@ export default function ProposalDetail({ isAdmin }) {
     const lines = lineItems.map(l => {
       const prod = (l.part_number_sku && byPart.get(l.part_number_sku.trim().toLowerCase())) || byName.get((l.item_name || '').trim().toLowerCase())
       if (!prod || !(parseFloat(prod.msrp) > 0)) return { ...l }
-      const priced = priceCatalogProduct(prod, tier, dealRegPoints, l.term_months)
+      const priced = priceCatalogProduct(prod, tier, dealRegPoints)
       const qty = parseFloat(l.quantity) || 0
       count++
       return { ...l, your_cost_unit: priced.your_cost_unit, msrp_unit: priced.msrp_unit, markup_percent: priced.markup_percent,
@@ -1401,7 +1401,7 @@ export default function ProposalDetail({ isAdmin }) {
       customer_price_total: item.customer_price_unit ? String(item.customer_price_unit) : '',
       msrp_unit: item.msrp_unit || '',
       pricing_status: item.pricing_status || 'Needs Pricing',
-      ...(item.term_months ? { recurring: true, term_months: item.term_months, term_prices: item.term_prices } : {}),
+      ...(item.term_months ? { recurring: true, term_months: item.term_months } : {}),
     }
     if (!editingBOM) {
       setEditLines([...lineItems.map(l => ({ ...l })), newLine])
@@ -2457,16 +2457,9 @@ export default function ProposalDetail({ isAdmin }) {
         let subFields = {}
         if (tierPricing) {
           const prod = (partNum && byPart.get(partNum.trim().toLowerCase())) || byName.get(String(itemName).trim().toLowerCase())
-          // Subscription: term from a "Term" column (3, "3 yr", "36 mo"), else the shortest; MSRP from that term if the file has none
-          const terms = subscriptionTerms(prod)
-          if (terms) {
-            const rawTerm = String(r['Term'] || r['term'] || r['Term (months)'] || r['term_months'] || '').toLowerCase()
-            const tn = parseFloat(rawTerm)
-            const asked = !(tn > 0) ? null : (/mo/.test(rawTerm) || tn > 10) ? tn : tn * 12
-            const term = terms[asked] != null ? asked : Number(Object.keys(terms)[0])
-            if (!lineMsrp) lineMsrp = String(terms[term])
-            subFields = { recurring: true, term_months: term, term_prices: terms }
-          }
+          // Subscription SKU: recurring for the product's prepaid term
+          const term = subscriptionTerm(prod)
+          if (term) subFields = { recurring: true, term_months: term }
           if (!lineMsrp && parseFloat(prod?.msrp) > 0) lineMsrp = String(prod.msrp)
           if (!lineCost && parseFloat(prod?.your_cost) > 0) lineCost = String(prod.your_cost)
           if (!category && prod?.category) category = prod.category
@@ -2835,19 +2828,6 @@ export default function ProposalDetail({ isAdmin }) {
           customer_price_total: (price * (parseFloat(before.quantity) || 0)).toFixed(2) }
         return updated
       }
-      if (field === 'term_months') {
-        // Subscription: picking a term sets MSRP to that term's price, keeping the line's discount
-        const terms = termPricesOf(before)
-        const m = Number(value)
-        if (!terms[m]) return prev
-        const pct = parseFloat(before.msrp_unit) > 0 ? (lineDiscount(before) ?? 0) : discountFor({ category: before.category }, activeTier, dealRegPoints)
-        const price = Math.round(terms[m] * (1 - pct / 100) * 100) / 100
-        const cost = parseFloat(before.your_cost_unit) || 0
-        updated[index] = { ...before, term_months: m, recurring: true, msrp_unit: String(terms[m]), customer_price_unit: price.toFixed(2),
-          markup_percent: cost > 0 ? ((price / cost - 1) * 100).toFixed(1) : '0',
-          customer_price_total: (price * (parseFloat(before.quantity) || 0)).toFixed(2) }
-        return updated
-      }
       updated[index] = { ...updated[index], [field]: value }
       const tierLine = orgType === 'manufacturer' && parseFloat(before.msrp_unit) > 0
       if (tierLine && field === 'your_cost_unit') {
@@ -3092,8 +3072,8 @@ export default function ProposalDetail({ isAdmin }) {
       org_id: proposal?.org_id || null,
       section_id: l.section_id ? (sectionIdMap[l.section_id] || l.section_id) : null, // temp section ids → real ids
       sort_order: sortIdx,
-      // Manufacturer subscriptions: prepaid term (months) + the term price list for the line's Term picker
-      ...(orgType === 'manufacturer' ? { term_months: l.term_months ? parseInt(l.term_months) : null, term_prices: l.term_months && l.term_prices ? l.term_prices : null } : {}),
+      // Manufacturer subscriptions: the SKU's prepaid term (months)
+      ...(orgType === 'manufacturer' ? { term_months: l.term_months ? parseInt(l.term_months) : null } : {}),
     })
     const seen = new Set()
     const toUpdate = [], toInsert = []
