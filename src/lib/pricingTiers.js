@@ -26,11 +26,63 @@ export function discountFor(product, tier, extraPoints = 0) {
 
 const round2 = (n) => Math.round(n * 100) / 100
 
+// ── Subscriptions (manufacturer catalog) ──────────────────────────────────────
+// A subscription product has an MSRP per prepaid term, stored as term_prices {"12": 500, "36": 1350, "60": 2100}
+// (months → price). The quote bills the chosen term in full; it auto-renews for the same term.
+export const SUBSCRIPTION_TERMS = [12, 36, 60]
+
+/** {months: price} with only valid prices, shortest term first. {} if none. */
+export function termPricesOf(obj) {
+  const raw = obj?.term_prices
+  const src = typeof raw === 'string' ? (() => { try { return JSON.parse(raw) } catch { return {} } })() : (raw || {})
+  const out = {}
+  Object.keys(src).map(Number).filter(m => m > 0).sort((a, b) => a - b).forEach(m => {
+    const p = num(src[m])
+    if (p > 0) out[m] = p
+  })
+  return out
+}
+
+/** Term prices for a subscription catalog product, or null if it isn't one. */
+export function subscriptionTerms(product) {
+  if (!product?.is_subscription) return null
+  const t = termPricesOf(product)
+  return Object.keys(t).length ? t : null
+}
+
+export const termLabel = (months) => {
+  const m = Number(months)
+  return m % 12 === 0 ? `${m / 12}-yr` : `${m}-mo`
+}
+
+/** 'YYYY-MM-DD' plus a number of months. */
+export function addMonths(dateStr, months) {
+  const d = new Date(`${dateStr}T12:00:00`)
+  d.setMonth(d.getMonth() + Number(months || 0))
+  return d.toISOString().split('T')[0]
+}
+
 /**
  * Proposal line pricing for a catalog product. With a tier and an MSRP the price is MSRP less
  * the tier discount; otherwise cost plus the product's markup (the old behaviour).
+ * Subscription products price at the chosen term's MSRP (shortest term by default) and come back
+ * marked recurring, with term_months and term_prices for the line.
  */
-export function priceCatalogProduct(product, tier, extraPoints = 0) {
+export function priceCatalogProduct(product, tier, extraPoints = 0, termMonths = null) {
+  const terms = subscriptionTerms(product)
+  if (terms) {
+    const term = terms[termMonths] != null ? Number(termMonths) : Number(Object.keys(terms)[0])
+    return { ...priceBase({ ...product, msrp: terms[term] }, tier, extraPoints), recurring: true, term_months: term, term_prices: terms }
+  }
+  return priceBase(product, tier, extraPoints)
+}
+
+/** The recurring/term fields to put on a BOM line from priceCatalogProduct's result ({} for normal products). */
+export const subscriptionLineFields = (priced) => priced?.term_months
+  ? { recurring: true, term_months: priced.term_months, term_prices: priced.term_prices }
+  : {}
+
+function priceBase(product, tier, extraPoints = 0) {
   const cost = num(product.your_cost) || 0
   const msrp = num(product.msrp)
   if (tier && msrp > 0) {

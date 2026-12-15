@@ -357,11 +357,16 @@ Deno.serve(async (req) => {
 
         // Bump next_invoice_date on each item
         for (const item of items) {
-          const nextDate2 = addInterval(today, item.billing_frequency || 'Annual')
+          // Prepaid subscription (manufacturers): renews for the same term, e.g. 36 months later
+          const termMonths = parseInt(item.term_months) || 0
+          const nextDate2 = termMonths > 0
+            ? (() => { const d = new Date(today); d.setMonth(d.getMonth() + termMonths); return d.toISOString().split('T')[0] })()
+            : addInterval(today, item.billing_frequency || 'Annual')
           await fetch(`${supabaseUrl}/rest/v1/bom_line_items?id=eq.${item.id}`, {
             method: 'PATCH',
             headers: { ...db, 'Prefer': 'return=minimal' },
-            body: JSON.stringify({ next_invoice_date: nextDate2 }),
+            // Subscriptions also roll their renewal date forward to the end of the new term
+            body: JSON.stringify(termMonths > 0 ? { next_invoice_date: nextDate2, renewal_date: nextDate2 } : { next_invoice_date: nextDate2 }),
           })
         }
 

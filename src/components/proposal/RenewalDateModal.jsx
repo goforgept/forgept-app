@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { addMonths, termLabel } from '../../lib/pricingTiers'
 
 const FREQUENCIES = ['Monthly', 'Quarterly', 'Annual']
 
@@ -6,9 +7,19 @@ export default function RenewalDateModal({ pendingRenewalItems, pendingRenewalDa
   const [frequencies, setFrequencies] = useState(() =>
     Object.fromEntries(pendingRenewalItems.map(i => [i.id, i.billing_frequency || 'Annual']))
   )
+  // Prepaid subscriptions (manufacturers) auto-renew by default: re-invoiced for the same term when it ends
   const [autoInvoice, setAutoInvoice] = useState(() =>
-    Object.fromEntries(pendingRenewalItems.map(i => [i.id, i.auto_invoice || false]))
+    Object.fromEntries(pendingRenewalItems.map(i => [i.id, i.auto_invoice || !!i.term_months]))
   )
+  // Subscription term start (defaults to today = closed won); renewal date = start + term
+  const [starts, setStarts] = useState(() =>
+    Object.fromEntries(pendingRenewalItems.filter(i => i.term_months).map(i => [i.id, new Date().toISOString().split('T')[0]]))
+  )
+  const setStart = (item, date) => {
+    setStarts(prev => ({ ...prev, [item.id]: date }))
+    if (date) setPendingRenewalDates(prev => ({ ...prev, [item.id]: addMonths(date, item.term_months) }))
+  }
+  const fmtDate = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'
 
   const handleSave = () => {
     onSave({ frequencies, autoInvoice })
@@ -30,16 +41,29 @@ export default function RenewalDateModal({ pendingRenewalItems, pendingRenewalDa
               <div className="flex justify-between items-start">
                 <div>
                   <p className="text-fp-text text-sm font-medium">{item.item_name}</p>
-                  <p className="text-fp-muted text-xs">${(item.customer_price_total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} / renewal</p>
+                  <p className="text-fp-muted text-xs">${(item.customer_price_total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} / renewal{item.term_months ? ` · ${termLabel(item.term_months)} term` : ''}</p>
                 </div>
-                <input
+                {item.term_months ? (
+                  <label className="flex items-center gap-2 text-fp-muted text-xs">
+                    Starts
+                    <input
+                      type="date"
+                      value={starts[item.id] || ''}
+                      onChange={e => setStart(item, e.target.value)}
+                      className="bg-fp-card text-fp-text border border-fp-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-fp-brand"
+                    />
+                  </label>
+                ) : <input
                   type="date"
                   value={pendingRenewalDates[item.id] || ''}
                   onChange={e => setPendingRenewalDates(prev => ({ ...prev, [item.id]: e.target.value }))}
                   className="bg-fp-card text-fp-text border border-fp-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-fp-brand"
-                />
+                />}
               </div>
               <div className="flex items-center gap-3 pt-1 border-t border-fp-border/50">
+                {item.term_months ? (
+                  <p className="flex-1 text-fp-muted text-xs">Renews <span className="text-fp-text">{fmtDate(pendingRenewalDates[item.id])}</span> for another {termLabel(item.term_months)} term</p>
+                ) : (
                 <div className="flex items-center gap-2 flex-1">
                   <label className="text-fp-muted text-xs whitespace-nowrap">Billing Frequency</label>
                   <select
@@ -50,6 +74,7 @@ export default function RenewalDateModal({ pendingRenewalItems, pendingRenewalDa
                     {FREQUENCIES.map(f => <option key={f} value={f}>{f}</option>)}
                   </select>
                 </div>
+                )}
                 <label className="flex items-center gap-2 cursor-pointer">
                   <button
                     type="button"

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
-import { priceCatalogProduct } from '../lib/pricingTiers'
+import { priceCatalogProduct, subscriptionLineFields, subscriptionTerms, termLabel } from '../lib/pricingTiers'
 
 export default function CatalogSearch({ orgId, onAdd, onClose, tier = null, extraPoints = 0 }) {
   const [products, setProducts] = useState([])
@@ -46,6 +46,7 @@ export default function CatalogSearch({ orgId, onAdd, onClose, tier = null, extr
       customer_price_unit: priced.customer_price_unit,
       msrp_unit: priced.msrp_unit,
       pricing_status: priced.pricing_status,
+      ...subscriptionLineFields(priced),
     })
   }
 
@@ -97,6 +98,9 @@ export default function CatalogSearch({ orgId, onAdd, onClose, tier = null, extr
                       <p className="text-fp-muted text-xs mt-0.5 truncate">{product.description}</p>
                     )}
                     <div className="flex gap-4 mt-1">
+                      {subscriptionTerms(product) && (
+                        <span className="text-blue-400 text-xs">Subscription · {Object.keys(subscriptionTerms(product)).map(termLabel).join(' / ')}</span>
+                      )}
                       {product.msrp && <span className="text-fp-muted text-xs">MSRP {fmt(product.msrp)}</span>}
                       {tier && product.msrp > 0 && (() => { const pr = priceCatalogProduct(product, tier, extraPoints); return (
                         <span className="text-fp-text text-xs font-semibold">{tier.name} {fmt(pr.customer_price_unit)}{pr.discount_percent ? ` (${pr.discount_percent}% off)` : ' (MSRP only)'}</span>
