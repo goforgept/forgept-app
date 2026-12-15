@@ -6,7 +6,8 @@ import { pval, money, moneyShort, plural, isOpen, daysUntil, daysSince, closingW
 
 // ── Key numbers ──────────────────────────────────────────────────────────────
 export function KeyNumbers() {
-  const { split, data, periodShort, periodTarget, marginGoal, go, proposalsUrl } = useDash()
+  const { split, data, periodShort, periodTarget, marginGoal, go, proposalsUrl, orgType } = useDash()
+  const isMfr = orgType === 'manufacturer'
   const proposals = data.proposals || []
   const { inPeriod, won, lost, open } = split
   const openVal = open.reduce((s, p) => s + pval(p), 0)
@@ -31,7 +32,11 @@ export function KeyNumbers() {
       label: 'Win rate', value: winRate == null ? '—' : `${winRate}%`, sub: `${won.length} won · ${lost.length} lost`,
       ring: winRate == null ? null : { pct: winRate, color: C.orange },
     },
-    {
+    // Manufacturers have no cost/margin — show the list value (MSRP) of what they won instead
+    isMfr ? {
+      label: 'Won at MSRP' + suffix, value: money(won.reduce((s, p) => s + (Number(p.msrp_total) || 0), 0)),
+      sub: 'list value of won deals',
+    } : {
       label: 'Avg margin', value: avgMargin == null ? '—' : `${avgMargin.toFixed(1)}%`,
       sub: marginGoal ? `goal ${marginGoal}%` : 'gross margin',
       ring: avgMargin == null ? null : { pct: marginGoal ? avgMargin / marginGoal * 100 : avgMargin, color: C.violet },
@@ -229,7 +234,8 @@ export function NeedsAttention() {
 // ── Rep leaderboard ──────────────────────────────────────────────────────────
 const FORMER = 'Former team members'
 export function Leaderboard() {
-  const { split, data, periodShort, go } = useDash()
+  const { split, data, periodShort, go, orgType } = useDash()
+  const isMfr = orgType === 'manufacturer'
   const reps = useMemo(() => {
     // Deactivated people's deals still count; they're grouped as one "Former team members" row
     const gone = new Set((data.profiles || []).filter(p => p.deactivated_at).map(p => p.id))
@@ -264,7 +270,7 @@ export function Leaderboard() {
                 <span className="w-2.5 h-2.5 rounded-full" style={{ background: colorOf.get(r.name) || (r.won > 0 ? C.slate : 'var(--fp-inset)') }} />
                 <span className="min-w-0">
                   <span className="block text-fp-text text-sm font-medium truncate">{r.name}</span>
-                  <span className="block text-fp-muted text-xs tabular-nums truncate">{money(r.pipeline)} open{r.margin != null ? ` · ${r.margin.toFixed(0)}% margin` : ''}</span>
+                  <span className="block text-fp-muted text-xs tabular-nums truncate">{money(r.pipeline)} open{r.margin != null && !isMfr ? ` · ${r.margin.toFixed(0)}% margin` : ''}</span>
                 </span>
                 <span className="text-right">
                   <span className="block text-fp-text text-sm font-semibold tabular-nums">{money(r.won)}</span>

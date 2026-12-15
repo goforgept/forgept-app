@@ -315,12 +315,22 @@ export default function ProposalHeader({
           )}
         </div>
 
+        {profile?.organizations?.org_type === 'manufacturer' ? (
+          // Manufacturers: net (dealer price) is the deal amount; MSRP is the list value beside it
+          <div className="flex flex-col gap-1 bg-fp-inset border border-fp-border rounded-lg px-4 py-3 min-w-[100px]">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-fp-muted/70 select-none">MSRP</span>
+            <span className="text-xl font-bold text-fp-muted tabular-nums">
+              {Number(proposal?.msrp_total) > 0 ? `$${Number(proposal.msrp_total).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'}
+            </span>
+          </div>
+        ) : (
         <div className="flex flex-col gap-1 bg-fp-inset border border-fp-border rounded-lg px-4 py-3 min-w-[100px]">
           <span className="text-[10px] font-semibold uppercase tracking-wider text-fp-muted/70 select-none">Margin</span>
           <span className="text-xl font-bold text-fp-brand">
             {proposal?.total_gross_margin_percent ? `${proposal.total_gross_margin_percent.toFixed(1)}%` : '—'}
           </span>
         </div>
+        )}
       </div>
 
       {/* Reference fields — secondary row */}

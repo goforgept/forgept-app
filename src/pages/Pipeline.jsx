@@ -6,6 +6,7 @@ import PipelineStagesModal from '../components/pipeline/PipelineStagesModal'
 import { statusForStage, stageOf, closeDateStatus } from '../lib/pipeline'
 import { usePermissions } from '../hooks/usePermissions'
 import { useProfile } from '../context/ProfileContext'
+import MarginOrMsrp from '../components/MarginOrMsrp'
 import { regionMemberIds } from '../lib/regions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER } from '../components/tags/tags'
 
@@ -38,6 +39,7 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
   const navigate = useNavigate()
   const { canWrite, scope } = usePermissions()
   const { profile: me } = useProfile()
+  const isMfr = me?.organizations?.org_type === 'manufacturer'
   const [regionOnly, setRegionOnly] = useState(false)
 
   useEffect(() => {
@@ -330,17 +332,13 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
                           <span className="text-fp-text text-sm font-bold">
                             ${((proposal.subtotal_value ?? proposal.proposal_value) || 0).toLocaleString()}
                           </span>
-                          {proposal.total_gross_margin_percent > 0 && (
+                          {!isMfr && proposal.total_gross_margin_percent > 0 && (
                             <p className="text-green-500 text-xs font-semibold leading-tight">
                               +${Math.round(((proposal.subtotal_value ?? proposal.proposal_value) || 0) * proposal.total_gross_margin_percent / 100).toLocaleString()}
                             </p>
                           )}
                         </div>
-                        {proposal.total_gross_margin_percent > 0 && (
-                          <span className="text-[#C8622A] text-xs font-semibold">
-                            {proposal.total_gross_margin_percent.toFixed(1)}%
-                          </span>
-                        )}
+                        <MarginOrMsrp proposal={proposal} className="text-[#C8622A] text-xs font-semibold" />
                       </div>
                       {proposal.close_date && (() => {
                         const cs = closeDateStatus(proposal)

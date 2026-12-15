@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
     const {
       proposalName, company, industry, status, proposalValue,
       totalCost, grossMarginPercent, laborItems, lineItems,
-      scopeOfWork, closeDate, sections
+      scopeOfWork, closeDate, sections, manufacturer, msrpTotal
     } = await req.json()
 
     const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY') ?? ''
@@ -41,15 +41,23 @@ Deno.serve(async (req) => {
     const needsPricing = (lineItems || []).filter((i: any) => !i.customer_price_unit || i.pricing_status === 'Needs Pricing').length
     const daysUntilClose = closeDate ? Math.ceil((new Date(closeDate).getTime() - Date.now()) / (1000 * 60 * 60 * 24)) : null
 
-    const prompt = `You are an expert sales coach and estimator for trades contractors. Analyze this proposal and provide a concise deal summary with actionable insights.
+    // Manufacturers sell off MSRP at a partner-tier discount — no cost/markup, so talk pricing, not margin
+    const pricingLines = manufacturer
+      ? `Pricing model: manufacturer quote to a dealer, priced at MSRP less a partner-tier discount (no cost or markup — do not discuss margin)
+Net (dealer price) total: $${(proposalValue || 0).toLocaleString()}
+MSRP total: $${(msrpTotal || 0).toLocaleString()}
+Discount off MSRP: ${msrpTotal > 0 ? ((1 - (proposalValue || 0) / msrpTotal) * 100).toFixed(1) : 0}%`
+      : `Total Value: $${(proposalValue || 0).toLocaleString()}
+Total Cost: $${(totalCost || 0).toLocaleString()}
+Gross Margin: ${grossMarginPercent?.toFixed(1) || 0}%`
+
+    const prompt = `You are an expert sales coach and estimator for ${manufacturer ? 'a manufacturer selling through dealers' : 'trades contractors'}. Analyze this proposal and provide a concise deal summary with actionable insights.
 
 Proposal: ${proposalName}
 Client: ${company}
 Industry: ${industry || 'General'}
 Status: ${status}
-Total Value: $${(proposalValue || 0).toLocaleString()}
-Total Cost: $${(totalCost || 0).toLocaleString()}
-Gross Margin: ${grossMarginPercent?.toFixed(1) || 0}%
+${pricingLines}
 Materials Total: $${materialsTotal.toLocaleString()}
 Labor Total: $${(laborTotal + sectionLaborTotal).toLocaleString()}
 Total Labor Hours: ${totalLaborHours}
@@ -67,7 +75,7 @@ Return ONLY a valid JSON object. No markdown, no explanation, no code fences.
   "strength": "What is strong about this deal",
   "risks": ["risk 1", "risk 2"],
   "actions": ["action item 1", "action item 2"],
-  "margin_note": "Commentary on margin health",
+  "margin_note": "${manufacturer ? 'Commentary on the discount level off MSRP' : 'Commentary on margin health'}",
   "close_note": "Commentary on close timeline and urgency",
   "readiness": "ready | needs_work | incomplete",
   "readiness_note": "Why this proposal is or isn't ready to send"

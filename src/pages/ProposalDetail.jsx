@@ -82,6 +82,12 @@ export default function ProposalDetail({ isAdmin }) {
   const [templateName, setTemplateName] = useState('')
   const [savingTemplate, setSavingTemplate] = useState(false)
   const orgType = profile?.organizations?.org_type || 'integrator'
+  // Manufacturers: list value of the quote (MSRP × qty; lines without an MSRP count at their price)
+  const msrpTotalOf = (lines) => Math.round(lines.reduce((sum, l) => {
+    const qty = parseFloat(l.quantity) || 0
+    const msrp = parseFloat(l.msrp_unit)
+    return sum + (msrp > 0 ? msrp * qty : (parseFloat(l.customer_price_unit) || 0) * qty)
+  }, 0) * 100) / 100
   const [canEdit, setCanEdit] = useState(true) // computed after proposal loads
   const [showSendModal, setShowSendModal] = useState(false)
   const [sendingProposal, setSendingProposal] = useState(false)
@@ -280,7 +286,7 @@ export default function ProposalDetail({ isAdmin }) {
   const fetchProposal = async () => {
     const { data } = await supabase
       .from('proposals')
-      .select('id,proposal_name,company,client_name,client_email,client_id,contact_id,rep_name,rep_email,rep_phone,rep_title,industry,status,pipeline_stage_id,close_date,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,sent_at,org_id,user_id,collaborator_ids,has_recurring,scope_of_work,job_description,submission_type,quote_number,contract_number,lump_sum_pricing,hide_material_prices,hide_labor_breakdown,lump_sum_labor,show_msrp,show_compliance,show_warranty,warranty_text,warranty_template_id,show_terms,terms_text,tc_font_size,tax_rate,tax_exempt,qbo_invoice_id,location_id,signing_token,signature_name,signature_at,signed_pdf_url,sla_contracts,monitoring_contracts,sla_contract,monitoring_contract,revision_number,original_proposal_id,is_current_revision,archived_at,show_cover_page,disable_auto_updates,disable_followup_emails,quote_expires_at,shipping_fee,shipping_your_cost,shipping_description')
+      .select('id,proposal_name,company,client_name,client_email,client_id,contact_id,rep_name,rep_email,rep_phone,rep_title,industry,status,pipeline_stage_id,close_date,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,sent_at,org_id,user_id,collaborator_ids,has_recurring,scope_of_work,job_description,submission_type,quote_number,contract_number,lump_sum_pricing,hide_material_prices,hide_labor_breakdown,lump_sum_labor,show_msrp,show_compliance,show_warranty,warranty_text,warranty_template_id,show_terms,terms_text,tc_font_size,tax_rate,tax_exempt,qbo_invoice_id,location_id,signing_token,signature_name,signature_at,signed_pdf_url,sla_contracts,monitoring_contracts,sla_contract,monitoring_contract,revision_number,original_proposal_id,is_current_revision,archived_at,show_cover_page,disable_auto_updates,disable_followup_emails,quote_expires_at,shipping_fee,shipping_your_cost,shipping_description,msrp_total')
       .eq('id', id)
       .single()
 
@@ -524,6 +530,7 @@ export default function ProposalDetail({ isAdmin }) {
       total_gross_margin_percent: newMarginPct,
     }
     if (hasItems) { updatePayload.proposal_value = newValue; updatePayload.subtotal_value = preTaxValue }
+    if (orgType === 'manufacturer') updatePayload.msrp_total = msrpTotalOf(lineItems)
     await supabase.from('proposals').update(updatePayload).eq('id', id)
   }
 
@@ -2420,7 +2427,7 @@ export default function ProposalDetail({ isAdmin }) {
           const temp = itemName; itemName = partNum; partNum = temp
         }
         const yourCost = clean(r['Your Cost'] || r['Your Cost (Unit)'] || r['your_cost_unit'] || r['Cost'] || '')
-        const rawCustomerPrice = clean(r['Customer Price'] || r['Customer Price (Unit)'] || r['customer_price_unit'] || r['SellPrice'] || r['Dealer Price'] || '')
+        const rawCustomerPrice = clean(r['Customer Price'] || r['Customer Price (Unit)'] || r['customer_price_unit'] || r['SellPrice'] || (orgType === 'manufacturer' ? r['Dealer Price'] : '') || '')
         const qty = clean(r['Quantity'] || r['Qty'] || r['quantity'] || r['AreaQty'] || '1')
         const msrp = clean(r['MSRP'] || r['MSRP (Unit)'] || r['msrp_unit'] || r['msrp'] || r['List Price'] || r['List'] || '')
         const unit = String(r['Unit'] || r['unit'] || 'ea').trim().toLowerCase()
@@ -3102,6 +3109,7 @@ export default function ProposalDetail({ isAdmin }) {
       proposal_value: grandTotalWithTax, subtotal_value: totalCustomer,
       total_customer_value: grandTotalWithTax, total_your_cost: totalCost,
       total_gross_margin_dollars: grossMarginDollars, total_gross_margin_percent: grossMarginPercent, labor_items: laborItems,
+      ...(orgType === 'manufacturer' ? { msrp_total: msrpTotalOf(validLines) } : {}),
     }).eq('id', id)
 
     await fetchLineItems()
@@ -3573,8 +3581,10 @@ const generateDealSummary = async () => {
           industry: proposal?.industry,
           status: proposal?.status,
           proposalValue: proposal?.proposal_value,
-          totalCost: proposal?.total_your_cost,
-          grossMarginPercent: proposal?.total_gross_margin_percent,
+          totalCost: orgType === 'manufacturer' ? null : proposal?.total_your_cost,
+          grossMarginPercent: orgType === 'manufacturer' ? null : proposal?.total_gross_margin_percent,
+          manufacturer: orgType === 'manufacturer',
+          msrpTotal: orgType === 'manufacturer' ? msrpTotalOf(lineItems) : null,
           laborItems: laborItems.filter(l => l.role),
           lineItems: lineItems,
           scopeOfWork: proposal?.scope_of_work,
@@ -4785,7 +4795,7 @@ const analyzeDrawing = async () => {
       {showDuplicateModal && <DuplicateProposalModal proposal={proposal} orgId={profile?.org_id} duplicating={duplicating} onDuplicate={duplicateProposal} onClose={() => setShowDuplicateModal(false)} />}
 
       {showAIBOMModal && <AIBOMModal aiBOMPrompt={aiBOMPrompt} setAIBOMPrompt={setAIBOMPrompt} generatingBOM={generatingBOM} aiBOMPreview={aiBOMPreview} setAIBOMPreview={setAIBOMPreview} onGenerate={generateAIBOM} onApply={applyAIBOM} onClose={() => { setShowAIBOMModal(false); setAIBOMPreview([]); setAIBOMPrompt('') }} />}
-      {showDealSummaryModal && <DealSummaryModal dealSummary={dealSummary} setDealSummary={setDealSummary} generatingDealSummary={generatingDealSummary} onGenerate={generateDealSummary} onClose={() => { setShowDealSummaryModal(false); setDealSummary(null) }} />}
+      {showDealSummaryModal && <DealSummaryModal isManufacturer={orgType === 'manufacturer'} dealSummary={dealSummary} setDealSummary={setDealSummary} generatingDealSummary={generatingDealSummary} onGenerate={generateDealSummary} onClose={() => { setShowDealSummaryModal(false); setDealSummary(null) }} />}
 
       {showSpecModal && <SpecReaderModal specFile={specFile} setSpecFile={setSpecFile} specPageFrom={specPageFrom} setSpecPageFrom={setSpecPageFrom} specPageTo={specPageTo} setSpecPageTo={setSpecPageTo} analyzingSpec={analyzingSpec} specSummary={specSummary} onAnalyze={analyzeSpec} onClose={() => { setShowSpecModal(false); setSpecFile(null); setSpecPageFrom(''); setSpecPageTo('') }} />}
 

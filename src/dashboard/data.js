@@ -5,7 +5,7 @@ import { supabase } from '../supabase'
 import { fetchGoals } from '../lib/goals'
 import { todayYMD, DAY } from './util'
 
-const PROPOSAL_COLS = 'id,proposal_name,company,client_name,client_id,rep_name,rep_email,status,close_date,quote_expires_at,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,updated_at,sent_at,user_id,collaborator_ids,has_recurring,original_proposal_id,disable_followup_emails'
+const PROPOSAL_COLS = 'id,proposal_name,company,client_name,client_id,rep_name,rep_email,status,close_date,quote_expires_at,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,msrp_total,labor_items,created_at,updated_at,sent_at,user_id,collaborator_ids,has_recurring,original_proposal_id,disable_followup_emails'
 
 /** Page through a query (Supabase caps a select at 1000 rows). build(from, to) returns the query. */
 async function pageAll(build) {

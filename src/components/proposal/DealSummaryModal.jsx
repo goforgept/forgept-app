@@ -1,4 +1,4 @@
-export default function DealSummaryModal({ dealSummary, setDealSummary, generatingDealSummary, onGenerate, onClose }) {
+export default function DealSummaryModal({ isManufacturer = false, dealSummary, setDealSummary, generatingDealSummary, onGenerate, onClose }) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 px-4">
       <div className="bg-fp-card rounded-2xl p-6 w-full max-w-2xl max-h-[85vh] overflow-y-auto">
@@ -41,7 +41,7 @@ export default function DealSummaryModal({ dealSummary, setDealSummary, generati
               <div className="grid grid-cols-2 gap-3">
                 {dealSummary.margin_note && (
                   <div className="bg-fp-inset rounded-xl p-4">
-                    <p className="text-[#C8622A] font-semibold text-xs mb-1 uppercase tracking-wide">Margin</p>
+                    <p className="text-[#C8622A] font-semibold text-xs mb-1 uppercase tracking-wide">{isManufacturer ? 'Pricing' : 'Margin'}</p>
                     <p className="text-fp-muted text-xs">{dealSummary.margin_note}</p>
                   </div>
                 )}

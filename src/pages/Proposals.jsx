@@ -5,6 +5,7 @@ import Sidebar from '../components/Sidebar'
 import { usePermissions } from '../hooks/usePermissions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER, BulkTagBar } from '../components/tags/tags'
 import { stageOf, stageProbability, closeDateStatus, closingThisMonth } from '../lib/pipeline'
+import MarginOrMsrp from '../components/MarginOrMsrp'
 
 export default function Proposals({ isAdmin, featureProposals = true, featureCRM = false }) {
   const [proposals, setProposals] = useState([])
@@ -70,7 +71,7 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
 
     let proposalsQuery = supabase
       .from('proposals')
-      .select('id,proposal_name,company,client_name,client_id,rep_name,rep_email,industry,status,close_date,proposal_value,subtotal_value,total_gross_margin_percent,created_at,updated_at,sent_at,org_id,user_id,quote_number,archived_at,revision_number,is_current_revision,original_proposal_id,pipeline_stage_id')
+      .select('id,proposal_name,company,client_name,client_id,rep_name,rep_email,industry,status,close_date,proposal_value,subtotal_value,total_gross_margin_percent,msrp_total,created_at,updated_at,sent_at,org_id,user_id,quote_number,archived_at,revision_number,is_current_revision,original_proposal_id,pipeline_stage_id')
       .eq('org_id', profile.org_id)
       .eq('is_current_revision', true)
       .order('created_at', { ascending: false })
@@ -411,9 +412,7 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
                   {(proposal.subtotal_value ?? proposal.proposal_value) > 0 && (
                     <p className="text-fp-text text-sm font-bold">${((proposal.subtotal_value ?? proposal.proposal_value) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
                   )}
-                  {proposal.total_gross_margin_percent && (
-                    <p className="text-[#C8622A] text-sm font-semibold">{proposal.total_gross_margin_percent.toFixed(1)}%</p>
-                  )}
+                  <MarginOrMsrp proposal={proposal} />
                   <span className={`px-3 py-1 rounded-full text-xs font-semibold ${
                     proposal.status === 'Won' ? 'bg-green-500/20 text-green-400' :
                     proposal.status === 'Sent' ? 'bg-blue-500/20 text-blue-400' :

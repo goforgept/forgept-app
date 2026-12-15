@@ -11,6 +11,7 @@ const pval = p => p.subtotal_value ?? p.proposal_value ?? 0
 
 export default function Forecast({ isAdmin, featureProposals = true, featureCRM = false }) {
   const { profile } = useProfile()
+  const isMfr = profile?.organizations?.org_type === 'manufacturer'
   const { scope } = usePermissions()
   const [proposals, setProposals] = useState([])
   const [stages, setStages] = useState([])
@@ -300,14 +301,19 @@ export default function Forecast({ isAdmin, featureProposals = true, featureCRM 
                       <p className="text-fp-muted text-xs mt-0.5">{p.rep_name} · {p.company}</p>
                     </div>
                     <div className="flex items-center gap-6">
-                      {p.total_gross_margin_percent && (
+                      {isMfr ? (Number(p.msrp_total) > 0 && (
+                        <div className="text-right">
+                          <p className="text-fp-muted text-xs">MSRP</p>
+                          <p className="text-fp-muted text-sm tabular-nums">${Math.round(Number(p.msrp_total)).toLocaleString()}</p>
+                        </div>
+                      )) : p.total_gross_margin_percent && (
                         <div className="text-right">
                           <p className="text-fp-muted text-xs">Margin</p>
                           <p className="text-[#C8622A] text-sm font-semibold">{p.total_gross_margin_percent.toFixed(1)}%</p>
                         </div>
                       )}
                       <div className="text-right">
-                        <p className="text-fp-muted text-xs">Value</p>
+                        <p className="text-fp-muted text-xs">{isMfr ? 'Net' : 'Value'}</p>
                         <p className="text-fp-text text-sm font-bold">${fmt(pval(p))}</p>
                       </div>
                       <div className="text-right">

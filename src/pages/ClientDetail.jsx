@@ -908,10 +908,12 @@ const deleteMeeting = async (meetingId) => {
                       <p className="text-fp-muted text-sm mt-0.5">{proposal.rep_name} · {proposal.industry}{proposal.close_date && ` · Close: ${proposal.close_date}`}</p>
                     </div>
                     <div className="flex items-center gap-4">
-                      {proposal.total_gross_margin_percent != null && (
+                      {profile?.organizations?.org_type === 'manufacturer' ? (Number(proposal.msrp_total) > 0 && (
+                        <div className="text-right"><p className="text-fp-muted text-xs">MSRP</p><p className="text-fp-muted text-sm tabular-nums">${Math.round(Number(proposal.msrp_total)).toLocaleString()}</p></div>
+                      )) : proposal.total_gross_margin_percent != null && (
                         <div className="text-right"><p className="text-fp-muted text-xs">Margin</p><p className="text-[#C8622A] text-sm font-semibold">{proposal.total_gross_margin_percent.toFixed(1)}%</p></div>
                       )}
-                      <div className="text-right"><p className="text-fp-muted text-xs">Value</p><p className="text-fp-text text-sm font-bold">${(pval(proposal) || 0).toLocaleString()}</p></div>
+                      <div className="text-right"><p className="text-fp-muted text-xs">{profile?.organizations?.org_type === 'manufacturer' ? 'Net' : 'Value'}</p><p className="text-fp-text text-sm font-bold">${(pval(proposal) || 0).toLocaleString()}</p></div>
                       <span className={`px-3 py-1 rounded-full text-xs font-semibold ${proposal.status === 'Won' ? 'bg-green-500/20 text-green-400' : proposal.status === 'Sent' ? 'bg-blue-500/20 text-blue-400' : proposal.status === 'Lost' ? 'bg-red-500/20 text-red-400' : 'bg-fp-muted/20 text-fp-muted'}`}>{proposal.status}</span>
                       <span className="text-fp-muted group-hover:text-fp-text transition-colors">→</span>
                     </div>

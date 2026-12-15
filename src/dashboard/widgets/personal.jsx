@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../supabase'
 import { indexGoals, recurringGoal, ACTIVITY_METRICS } from '../../lib/goals'
 import { useDash } from '../context'
+import MarginOrMsrp from '../../components/MarginOrMsrp'
 import { Card, Empty, Ring, Chip } from '../ui'
 import { pval, money, plural, todayYMD, STAGE_COLOR, C } from '../util'
 
@@ -195,7 +196,7 @@ export function ProposalList() {
                 <span className="block text-fp-text text-sm font-semibold truncate">{p.proposal_name || 'Untitled'}</span>
                 <span className="block text-fp-muted text-xs truncate">{[p.company, p.rep_name].filter(Boolean).join(' · ')}</span>
               </span>
-              {p.total_gross_margin_percent ? <span className="hidden sm:block text-fp-muted text-xs tabular-nums">{p.total_gross_margin_percent.toFixed(1)}%</span> : null}
+              <MarginOrMsrp proposal={p} className="hidden sm:block text-fp-muted text-xs tabular-nums" msrpClassName="hidden sm:block text-fp-muted text-xs tabular-nums" />
               <Chip color={STAGE_COLOR[p.status] || C.slate}>{p.status}</Chip>
               <span className="text-fp-text text-sm font-semibold tabular-nums w-24 text-right">{money(pval(p))}</span>
               {p.close_date && <span className="hidden md:block text-fp-muted text-xs tabular-nums w-20 text-right">{p.close_date}</span>}

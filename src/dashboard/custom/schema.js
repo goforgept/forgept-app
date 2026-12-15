@@ -24,6 +24,7 @@ export const SOURCES = {
       margin: { label: 'Gross margin $', kind: 'money', get: r => num(r.total_gross_margin_dollars) },
       cost: { label: 'Cost', kind: 'money', get: r => num(r.total_your_cost) },
       margin_pct: { label: 'Gross margin %', kind: 'pct', avgOnly: true, get: r => num(r.total_gross_margin_percent) },
+      msrp: { label: 'MSRP (list value)', kind: 'money', get: r => num(r.msrp_total) },
     },
     dims: {
       status: { label: 'Status', get: r => r.status },

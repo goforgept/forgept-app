@@ -333,7 +333,7 @@ export default function Reports(props) {
       const statusMap = { open_quotes: ['Draft', 'Sent'], won_quotes: ['Won'], lost_quotes: ['Lost'] }
       let q = supabase
         .from('proposals')
-        .select('id, client_id, proposal_name, quote_number, status, client_name, company, industry, proposal_value, total_gross_margin_percent, close_date, created_at, rep_name')
+        .select('id, client_id, proposal_name, quote_number, status, client_name, company, industry, proposal_value, total_gross_margin_percent, msrp_total, close_date, created_at, rep_name')
         .eq('org_id', profile.org_id)
         .in('status', statusMap[activeReport])
         .order('created_at', { ascending: false })
@@ -360,8 +360,14 @@ export default function Reports(props) {
         'Client':     r.company || r.client_name || '—',
         'Industry':   r.industry || '—',
         'Rep':        r.rep_name || '—',
-        'Value':      r.proposal_value ? fmt$(r.proposal_value) : '—',
-        'Margin':     r.total_gross_margin_percent ? `${Number(r.total_gross_margin_percent).toFixed(1)}%` : '—',
+        // Manufacturers: net (dealer price) is the value; MSRP is the list value beside it — no margin
+        ...(orgType === 'manufacturer' ? {
+          'Net':      r.proposal_value ? fmt$(r.proposal_value) : '—',
+          'MSRP':     Number(r.msrp_total) > 0 ? fmt$(r.msrp_total) : '—',
+        } : {
+          'Value':    r.proposal_value ? fmt$(r.proposal_value) : '—',
+          'Margin':   r.total_gross_margin_percent ? `${Number(r.total_gross_margin_percent).toFixed(1)}%` : '—',
+        }),
         'Close Date': r.close_date || '—',
         'Created':    r.created_at?.slice(0, 10) || '—',
         ...(tagApi.tags.length ? { 'Tags': tagNames(dealTagIds(r)) || '—' } : {}),
@@ -739,7 +745,7 @@ export default function Reports(props) {
 
     const [proposalsRes, jobsRes, ticketsRes, invoicesRes] = await Promise.all([
       supabase.from('proposals')
-        .select('status, proposal_value, total_gross_margin_percent, created_at')
+        .select('status, proposal_value, total_gross_margin_percent, msrp_total, created_at')
         .eq('org_id', profile.org_id)
         .or(`company.ilike.%${client.label}%,client_name.ilike.%${client.label}%`),
       supabase.from('jobs')
@@ -771,14 +777,17 @@ export default function Reports(props) {
         wonDeals: won.length, totalWonValue,
         openQuotes: open.length, totalOpenValue,
         avgMargin,
+        wonMsrp: won.reduce((s, p) => s + (Number(p.msrp_total) || 0), 0),
         openJobs:    jobs.filter(j => !['Completed','Cancelled'].includes(j.status)).length,
         closedJobs:  jobs.filter(j => ['Completed','Cancelled'].includes(j.status)).length,
         openTickets: tickets.filter(t => !['Resolved','Cancelled'].includes(t.status)).length,
         totalOutstanding,
       },
       proposals: proposals.map(p => ({
-        'Status': p.status, 'Value': fmt$(p.proposal_value),
-        'Margin': p.total_gross_margin_percent ? `${Number(p.total_gross_margin_percent).toFixed(1)}%` : '—',
+        'Status': p.status,
+        ...(orgType === 'manufacturer'
+          ? { 'Net': fmt$(p.proposal_value), 'MSRP': Number(p.msrp_total) > 0 ? fmt$(p.msrp_total) : '—' }
+          : { 'Value': fmt$(p.proposal_value), 'Margin': p.total_gross_margin_percent ? `${Number(p.total_gross_margin_percent).toFixed(1)}%` : '—' }),
         'Created': p.created_at?.slice(0, 10) || '—',
       })),
       jobs: jobs.map(j => ({ 'Job #': j.job_number || '—', 'Job Name': j.name || '—', 'Status': j.status, 'Created': j.created_at?.slice(0, 10) || '—' })),
@@ -824,7 +833,9 @@ export default function Reports(props) {
     const cards = [
       ['Won Deals',      clientReport.summary.wonDeals,       fmt$(clientReport.summary.totalWonValue)],
       ['Open Quotes',    clientReport.summary.openQuotes,     fmt$(clientReport.summary.totalOpenValue) + ' pipeline'],
-      ['Avg Margin',     `${clientReport.summary.avgMargin.toFixed(1)}%`, 'on won deals'],
+      orgType === 'manufacturer'
+        ? ['Won at MSRP',  fmt$(clientReport.summary.wonMsrp), 'list value of won deals']
+        : ['Avg Margin',     `${clientReport.summary.avgMargin.toFixed(1)}%`, 'on won deals'],
       ['Outstanding',    fmt$(clientReport.summary.totalOutstanding), 'unpaid invoices'],
       ['Open Jobs',      clientReport.summary.openJobs,       ''],
       ['Completed Jobs', clientReport.summary.closedJobs,     ''],
@@ -1261,7 +1272,9 @@ export default function Reports(props) {
                         {[
                           { label: 'Won Deals',      value: clientReport.summary.wonDeals,        sub: fmt$(clientReport.summary.totalWonValue) },
                           { label: 'Open Quotes',    value: clientReport.summary.openQuotes,      sub: fmt$(clientReport.summary.totalOpenValue) + ' pipeline' },
-                          { label: 'Avg Margin',     value: `${clientReport.summary.avgMargin.toFixed(1)}%`, sub: 'on won deals' },
+                          orgType === 'manufacturer'
+                            ? { label: 'Won at MSRP', value: fmt$(clientReport.summary.wonMsrp), sub: 'list value of won deals' }
+                            : { label: 'Avg Margin',     value: `${clientReport.summary.avgMargin.toFixed(1)}%`, sub: 'on won deals' },
                           { label: 'Outstanding',    value: fmt$(clientReport.summary.totalOutstanding), sub: 'unpaid invoices' },
                           { label: 'Open Jobs',      value: clientReport.summary.openJobs,        sub: '' },
                           { label: 'Completed Jobs', value: clientReport.summary.closedJobs,      sub: '' },
