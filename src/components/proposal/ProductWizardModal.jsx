@@ -281,7 +281,7 @@ export default function ProductWizardModal({ orgId, proposalId, tier, extraPoint
   )
 }
 
-function QuestionField({ q, value, onChange, invalid }) {
+export function QuestionField({ q, value, onChange, invalid }) {
   const id = `wiz-${q.question_key}`
   const opts = optionsOf(q)
   return (

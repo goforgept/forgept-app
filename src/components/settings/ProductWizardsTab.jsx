@@ -3,7 +3,9 @@ import * as XLSX from 'xlsx'
 import { useProfile } from '../../context/ProfileContext'
 import { nativeDownload } from '../../nativeDownload'
 import { importWizard, LIMITS } from '../../lib/productWizard/importWorkbook'
-import { fetchCatalog, workbookToSheets, fetchWizards, saveDraftVersion, publishVersion, unpublishVersion, deleteWizard } from '../../lib/productWizard/api'
+import { fetchCatalog, workbookToSheets, fetchWizards, saveDraftVersion, publishVersion, unpublishVersion, deleteWizard, fetchVersionDefinition } from '../../lib/productWizard/api'
+import { validateDefinition } from '../../lib/productWizard/validate'
+import WizardEditor from './WizardEditor'
 
 const TEMPLATE_URL = '/templates/ForgePt-Product-Wizard-Template.xlsx'
 const inputClass = 'w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand'
@@ -26,6 +28,8 @@ export default function ProductWizardsTab() {
   const [hasTemplate, setHasTemplate] = useState(false)
   // Import flow: { wizardId|null, name, category, fileName, parsed, busy }
   const [imp, setImp] = useState(null)
+  // In-app editor: { wizard } (null wizard = build a new one from scratch). Snapshot, so list reloads don't reset it.
+  const [editing, setEditing] = useState(null)
 
   const flash = (text, error = false) => { setMsg({ text, error }); if (!error) setTimeout(() => setMsg(null), 4000) }
 
@@ -83,6 +87,12 @@ export default function ProductWizardsTab() {
   }
 
   const doPublish = async (w, v) => {
+    // Re-check before going live: the catalog may have changed since the draft was saved
+    try {
+      const [def, catalog] = await Promise.all([fetchVersionDefinition(v.id), fetchCatalog(orgId)])
+      const { errors } = validateDefinition(def, new Map(catalog.map(p => [p.id, p])))
+      if (errors.length) return flash(`v${v.version} has ${errors.length} problem${errors.length === 1 ? '' : 's'} (e.g. ${errors[0].where}: ${errors[0].message}). Click Edit to fix them.`, true)
+    } catch (e) { return flash(`Could not check the wizard: ${e.message}`, true) }
     const cur = w.versions.find(x => x.status === 'published')
     if (!window.confirm(`Publish v${v.version} of "${w.name}"?${cur ? `\n\nv${cur.version} will be archived. Quotes already built with it don't change.` : ''}`)) return
     try { await publishVersion(w.id, v.id); flash(`v${v.version} is live for reps.`); load() }
@@ -101,24 +111,30 @@ export default function ProductWizardsTab() {
 
   if (profile?.organizations?.org_type !== 'manufacturer') return null
 
+  if (editing) {
+    return <WizardEditor orgId={orgId} wizard={editing.wizard} onSaved={load} onClose={() => { setEditing(null); load() }} />
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-fp-text font-bold text-lg">Product Wizards</h3>
           <p className="text-fp-muted text-sm mt-0.5 max-w-xl">
-            Reps answer a few questions and get a complete parts list. Build the questions and rules in the Excel template, upload it here, then publish.
-            Reps run published wizards from a proposal's parts list.
+            Reps answer a few questions and get a complete parts list. Build the questions and rules here, or fill in the Excel template and upload it.
+            Publish a wizard to let reps run it from a proposal's parts list.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {hasTemplate && (
             <button onClick={downloadTemplate} className="bg-fp-inset text-fp-text px-4 py-2 rounded-lg text-sm hover:bg-fp-hover transition-colors">↓ Download template</button>
           )}
-          {!imp && (
+          {!imp && (<>
             <button onClick={() => setImp({ wizardId: null, name: '', category: '', fileName: '', parsed: null, busy: false })}
+              className="bg-fp-inset text-fp-text px-4 py-2 rounded-lg text-sm hover:bg-fp-hover transition-colors">↑ Upload Excel</button>
+            <button onClick={() => setEditing({ wizard: null })}
               className="bg-fp-brand text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">+ New wizard</button>
-          )}
+          </>)}
         </div>
       </div>
 
@@ -131,7 +147,7 @@ export default function ProductWizardsTab() {
       {loading ? (
         <p className="text-fp-muted text-sm">Loading…</p>
       ) : wizards.length === 0 ? (
-        !imp && <p className="text-fp-muted text-sm">No wizards yet. Click <span className="text-fp-text">New wizard</span> and upload your filled-in template.</p>
+        !imp && <p className="text-fp-muted text-sm">No wizards yet. Click <span className="text-fp-text">New wizard</span> to build one, or upload a filled-in Excel template.</p>
       ) : (
         <div className="space-y-3">
           {wizards.map(w => {
@@ -148,6 +164,11 @@ export default function ProductWizardsTab() {
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                    {latest && (
+                      <button onClick={() => setEditing({ wizard: w })} className="bg-fp-inset text-fp-text px-3 py-1.5 rounded-lg text-xs hover:bg-fp-hover transition-colors">
+                        ✎ Edit{latest.status === 'draft' ? ` draft v${latest.version}` : ''}
+                      </button>
+                    )}
                     <button onClick={() => setImp({ wizardId: w.id, name: w.name, category: '', fileName: '', parsed: null, busy: false })}
                       className="bg-fp-inset text-fp-text px-3 py-1.5 rounded-lg text-xs hover:bg-fp-hover transition-colors">↑ Upload new version</button>
                     {latest && latest.status === 'draft' && (

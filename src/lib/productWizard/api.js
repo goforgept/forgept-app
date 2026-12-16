@@ -84,6 +84,36 @@ export async function saveDraftVersion({ orgId, wizardId = null, name, productCa
   }
 }
 
+/**
+ * Save what the in-app editor built. Published/archived versions are never changed: editing them saves a
+ * NEW draft. Editing a draft replaces it (the new copy is written first, then the old draft is removed and
+ * the new one takes its version number), so a failed save never loses the previous draft.
+ * def = { questions, rules, tests } in editor order. Returns { wizardId, versionId, version, status: 'draft' }.
+ */
+export async function saveEditedDefinition({ orgId, wizardId = null, name, productCategory, baseVersion = null, def, catalogById }) {
+  const questions = def.questions.map((q, i) => ({ ...q, sort_order: i + 1, text: String(q.text || '').trim(), section: String(q.section || '').trim(),
+    options: q.answer_type === 'pick_one' || q.answer_type === 'pick_many' ? (q.options || []).map(o => String(o).trim()).filter(Boolean) : [] }))
+  const rules = def.rules.map((r, i) => {
+    const prod = r.product_id ? catalogById?.get(r.product_id) : null
+    return { ...r, sort_order: i + 1, sku: prod?.part_number || r.sku || null, message: String(r.message || '').trim() || null,
+      conditions: Object.fromEntries(Object.entries(r.conditions || {}).filter(([, c]) => c)) }
+  })
+  if (wizardId) {
+    const { error } = await supabase.from('product_wizards')
+      .update({ name: name.trim().slice(0, 200), product_category: (productCategory || '').trim().slice(0, 200) || null }).eq('id', wizardId)
+    if (error) throw error
+  }
+  const saved = await saveDraftVersion({ orgId, wizardId, name, productCategory, fileName: null, parsed: { questions, rules, tests: def.tests || [] } })
+  if (baseVersion?.status === 'draft' && baseVersion.id !== saved.versionId) {
+    const { error: dErr } = await supabase.from('product_wizard_versions').delete().eq('id', baseVersion.id).eq('status', 'draft')
+    if (!dErr) {
+      const { error: nErr } = await supabase.from('product_wizard_versions').update({ version: baseVersion.version }).eq('id', saved.versionId)
+      if (!nErr) saved.version = baseVersion.version
+    }
+  }
+  return { ...saved, status: 'draft' }
+}
+
 /** Publish a version: the wizard's current published version is archived first (only one may be published). */
 export async function publishVersion(wizardId, versionId) {
   const { error: aErr } = await supabase.from('product_wizard_versions')
