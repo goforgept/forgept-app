@@ -4,7 +4,8 @@ import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { useProfile } from '../context/ProfileContext'
 import { CARRIERS, guessCarrier, trackingUrl, normalizeTracking, readTracking } from '../lib/tracking'
-import { parseSpecUrl } from '../lib/specSheet'
+import { parseSpecUrl, fetchSpecSheetMap } from '../lib/specSheet'
+import { savePdf } from '../nativeDownload'
 
 const STATUSES = ['Draft', 'In Production', 'Packed', 'Shipped', 'Delivered']
 const STATUS_COLORS = {
@@ -25,6 +26,8 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
   const [editingOrder, setEditingOrder] = useState(null)
   const [savingOrder, setSavingOrder] = useState(false)
   const navigate = useNavigate()
+  const isMfr = profile?.organizations?.org_type === 'manufacturer'
+  const [pdfBusy, setPdfBusy] = useState(null)
 
   useEffect(() => { if (profile?.org_id) fetchOrders() }, [profile?.org_id])
 
@@ -33,7 +36,7 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
 
     const { data } = await supabase
       .from('manufacturer_orders')
-      .select('*, manufacturer_order_items(*), proposals(proposal_name, company, client_name)')
+      .select('*, manufacturer_order_items(*), proposals(proposal_name, company, client_name, client_email, quote_number, rep_name, rep_email, rep_phone)')
       .eq('org_id', profile.org_id)
       .order('created_at', { ascending: false })
 
@@ -67,6 +70,40 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
       const anyReceived = updatedItems.some(i => (i.received_qty || 0) > 0)
       return { ...o, manufacturer_order_items: updatedItems }
     }))
+  }
+
+  // Customer PDF (manufacturers): their logo, color and font like the proposal PDF; no prices
+  const downloadOrderPdf = async (order) => {
+    setPdfBusy(order.id)
+    try {
+      let logoUrl = profile?.logo_url || null
+      if (logoUrl && !logoUrl.startsWith('http')) {
+        const { getR2Url, BUCKETS } = await import('../r2')
+        logoUrl = await getR2Url(logoUrl, 60 * 60, BUCKETS.ASSETS).catch(() => null)
+      }
+      const [{ buildOrderPdf }, specMap] = await Promise.all([
+        import('../lib/orderPdf'),
+        fetchSpecSheetMap(profile.org_id, (order.manufacturer_order_items || []).map(i => i.part_number_sku)),
+      ])
+      const doc = await buildOrderPdf({
+        order, proposal: order.proposals, specMap,
+        brand: {
+          companyName: profile?.company_name || profile?.organizations?.name || '',
+          logoUrl, primaryColor: profile?.primary_color,
+          font: profile?.organizations?.doc_font || 'helvetica',
+          colorHeaders: profile?.organizations?.pdf_color_headers !== false,
+        },
+      })
+      await savePdf(doc, `Order ${order.order_number || ''}${order.proposals?.company ? ` - ${order.proposals.company}` : ''}.pdf`)
+    } catch (err) { alert(`Couldn't make the PDF: ${err.message}`) }
+    setPdfBusy(null)
+  }
+
+  const saveCustomerNotes = async (order, value) => {
+    if ((order.customer_notes || '') === value) return
+    const { error } = await supabase.from('manufacturer_orders').update({ customer_notes: value || null }).eq('id', order.id)
+    if (error) { alert(`Notes not saved: ${error.message}`); return }
+    setOrders(prev => prev.map(o => o.id === order.id ? { ...o, customer_notes: value || null } : o))
   }
 
   const filtered = orders
@@ -182,6 +219,13 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
                             {s}
                           </button>
                         ))}
+                        {isMfr && (
+                          <button onClick={() => downloadOrderPdf(order)} disabled={pdfBusy === order.id}
+                            title="Customer copy: your logo and colors, tracking links, no prices"
+                            className="ml-auto bg-fp-inset text-fp-text px-3 py-1 rounded-lg text-xs font-semibold hover:bg-fp-hover transition-colors disabled:opacity-50">
+                            {pdfBusy === order.id ? 'Making PDF…' : '↓ PDF'}
+                          </button>
+                        )}
                       </div>
 
                       {/* Fulfillment details */}
@@ -220,6 +264,15 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
                           placeholder="Internal fulfillment notes..."
                           className={inputClass + ' w-full'} />
                       </div>
+                      {isMfr && (
+                        <div>
+                          <label htmlFor={`customer-notes-${order.id}`} className="text-fp-muted text-xs mb-1 block">Notes to customer <span className="text-fp-muted/70">(printed on the order PDF)</span></label>
+                          <textarea id={`customer-notes-${order.id}`} rows={3} defaultValue={order.customer_notes || ''} maxLength={2000}
+                            onBlur={e => saveCustomerNotes(order, e.target.value.trim())}
+                            placeholder="e.g. Ships in 2 boxes. Please inspect on delivery and report damage within 48 hours."
+                            className={inputClass + ' w-full'} />
+                        </div>
+                      )}
 
                       {/* Line items with receiving */}
                       <div>
