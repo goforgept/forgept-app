@@ -135,7 +135,8 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
     const gp = period === 'weekly' ? 'week' : 'month'
     setTargets((repData || []).flatMap(r => ACTIVITY_METRICS.map(m => {
       const v = recurringGoal(gIdx, r.id, m.key, gp)
-      return v == null ? null : { rep_id: r.id, metric_type: m.key, target_value: v, own: gIdx.has(`${r.id}|${m.key}|${gp}|*`) }
+      return v == null ? null : { rep_id: r.id, metric_type: m.key, target_value: v, own: gIdx.has(`${r.id}|${m.key}|${gp}|*`),
+        fallback: recurringGoal(gIdx, r.id, m.key, gp, { skipOwn: true }) }
     }).filter(Boolean)))
     setLoading(false)
   }
@@ -450,7 +451,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
                           type="number" min="0"
                           value={targetDraft[m.key]}
                           onChange={e => setTargetDraft(prev => ({ ...prev, [m.key]: e.target.value }))}
-                          placeholder="No target"
+                          placeholder={(() => { const f = targets.find(t => t.rep_id === rep.id && t.metric_type === m.key)?.fallback; return f != null ? `Default: ${f}` : 'No target' })()}
                           className="w-full bg-fp-card text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
                         />
                         <p className="text-fp-muted text-xs mt-1.5">Actual this {period === 'weekly' ? 'week' : 'month'}: <span className="text-fp-text font-semibold">{stats[m.key] ?? 0}</span></p>

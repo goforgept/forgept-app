@@ -96,12 +96,30 @@ export function yearValue(idx, profileId, metric, y) {
   return null
 }
 
-/** Recurring goal ('week' | 'month'): the person's override, else the default for everyone. */
-export function recurringGoal(idx, profileId, metric, period) {
-  const own = profileId ? idx.get(keyOf(profileId, metric, period, null)) : undefined
-  if (own !== undefined) return own
-  const def = idx.get(keyOf(null, metric, period, null))
-  return def !== undefined ? def : null
+const ACTIVITY_KEYS = new Set(ACTIVITY_METRICS.map(m => m.key))
+export const WEEKS_PER_MONTH = 4
+
+/**
+ * Recurring goal ('week' | 'month'): the person's override, else the default for everyone.
+ * Monthly ACTIVITY goals that aren't set explicitly are the weekly goal × 4 (person first, then default):
+ *   own month → own week × 4 → default month → default week × 4.
+ * skipOwn: ignore the person's own row for `period` (= what an empty cell falls back to).
+ */
+export function recurringGoal(idx, profileId, metric, period, { skipOwn = false } = {}) {
+  const get = (pid, per) => idx.get(keyOf(pid, metric, per, null))
+  const fromWeekly = period === 'month' && ACTIVITY_KEYS.has(metric)
+  const chain = profileId ? [profileId, null] : [null]
+  for (const [i, pid] of chain.entries()) {
+    if (!(skipOwn && i === 0)) {
+      const v = get(pid, period)
+      if (v !== undefined) return v
+    }
+    if (fromWeekly) {
+      const w = get(pid, 'week')
+      if (w !== undefined) return w * WEEKS_PER_MONTH
+    }
+  }
+  return null
 }
 
 /** Rows to upsert / delete for a batch of edits. edits: [{ profileId, metric, periodType, periodStart, value|null }] */

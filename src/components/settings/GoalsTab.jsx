@@ -375,7 +375,10 @@ export default function GoalsTab({ focusProfileId = null }) {
       {group === 'activity' && (
         <div className="bg-fp-card rounded-xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-fp-muted text-sm max-w-xl">The first row is the default for everyone. Fill a person’s cell only to override it; empty cells use the default (shown in grey).</p>
+            <p className="text-fp-muted text-sm max-w-xl">
+              The first row is the default for everyone. Fill a person’s cell only to override it; empty cells use the default (shown in grey).
+              {actPeriod === 'month' && ' Monthly goals left empty are the weekly goal × 4.'}
+            </p>
             <div className="inline-flex p-0.5 rounded-lg bg-fp-inset border border-fp-border" role="group" aria-label="Activity period">
               {[['week', 'Per week'], ['month', 'Per month']].map(([v, l]) => (
                 <button key={v} type="button" aria-pressed={actPeriod === v} onClick={() => setActPeriod(v)}
@@ -396,7 +399,8 @@ export default function GoalsTab({ focusProfileId = null }) {
                     {ACTIVITY_METRICS.map(m => {
                       const k = dkey(p.id, m.key, actPeriod, null)
                       const own = idx.get(`${p.id || 'org'}|${m.key}|${actPeriod}|*`)
-                      const def = p.id ? recurringGoal(idx, null, m.key, actPeriod) : null
+                      // Empty cell's fallback (grey): per month that's the weekly goal × 4 unless a monthly one is set
+                      const def = recurringGoal(idx, p.id, m.key, actPeriod, { skipOwn: true })
                       return (
                         <td key={m.key} className="py-1.5 px-1">
                           <input className={cellCls} value={draftOr(k, own ?? null)} placeholder={def != null ? String(def) : ''} disabled={!canEdit}
