@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { useProfile } from '../context/ProfileContext'
+import { CARRIERS, guessCarrier, trackingUrl, normalizeTracking, readTracking } from '../lib/tracking'
+import { parseSpecUrl } from '../lib/specSheet'
 
 const STATUSES = ['Draft', 'In Production', 'Packed', 'Shipped', 'Delivered']
 const STATUS_COLORS = {
@@ -203,19 +205,14 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
                           </select>
                         </div>
                         <div>
-                          <label className="text-fp-muted text-xs mb-1 block">Tracking Number</label>
-                          <input type="text" defaultValue={order.tracking_number || ''}
-                            onBlur={e => updateOrderField(order.id, 'tracking_number', e.target.value)}
-                            placeholder="Enter tracking #"
-                            className={inputClass + ' w-full'} />
-                        </div>
-                        <div>
                           <label className="text-fp-muted text-xs mb-1 block">Expected Ship Date</label>
                           <input type="date" defaultValue={order.expected_ship_date || ''}
                             onBlur={e => updateOrderField(order.id, 'expected_ship_date', e.target.value)}
                             className={inputClass + ' w-full'} />
                         </div>
                       </div>
+                      <TrackingEditor order={order} inputClass={inputClass}
+                        onSaved={(fields) => setOrders(prev => prev.map(o => o.id === order.id ? { ...o, ...fields } : o))} />
                       <div>
                         <label className="text-fp-muted text-xs mb-1 block">Notes</label>
                         <input type="text" defaultValue={order.notes || ''}
@@ -292,6 +289,76 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// Several tracking numbers per order, each a link to the carrier's tracking page.
+// Saved to tracking_numbers (list); the first one is also kept in the old tracking_number field.
+function TrackingEditor({ order, inputClass, onSaved }) {
+  const [rows, setRows] = useState(() => readTracking(order))
+  const [note, setNote] = useState(null)
+
+  const save = async (next) => {
+    const list = normalizeTracking(next)
+    const fields = { tracking_numbers: list, tracking_number: list[0]?.number || null }
+    const { error } = await supabase.from('manufacturer_orders').update(fields).eq('id', order.id)
+    if (error) {
+      // Database not updated yet: keep the first number in the old field so nothing is lost
+      const { error: e2 } = await supabase.from('manufacturer_orders').update({ tracking_number: fields.tracking_number }).eq('id', order.id)
+      setNote(e2 ? `Not saved: ${e2.message}` : list.length > 1 ? 'Only the first tracking number was saved — more need a quick database update.' : null)
+      if (!e2) onSaved({ tracking_number: fields.tracking_number })
+      return
+    }
+    setNote(null)
+    onSaved(fields)
+  }
+
+  const update = (i, patch, commit = false) => {
+    const next = rows.map((r, j) => j === i ? { ...r, ...patch } : r)
+    setRows(next)
+    if (commit) save(next)
+  }
+  const remove = (i) => { const next = rows.filter((_, j) => j !== i); setRows(next); save(next) }
+  const add = () => setRows(prev => [...prev, { carrier: guessCarrier('', order.shipping_method) === 'Other' ? 'UPS' : guessCarrier('', order.shipping_method), number: '' }])
+
+  return (
+    <div>
+      <label className="text-fp-muted text-xs mb-1 block">Tracking</label>
+      <div className="space-y-2">
+        {rows.map((r, i) => {
+          const href = trackingUrl(r)
+          const urlErr = r.carrier === 'Other' && r.url ? parseSpecUrl(r.url).error : null
+          return (
+            <div key={i} className="flex flex-wrap items-center gap-2">
+              <select aria-label="Carrier" value={r.carrier} onChange={e => update(i, { carrier: e.target.value }, true)} className={inputClass + ' w-28'}>
+                {CARRIERS.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <input type="text" aria-label="Tracking number" value={r.number} placeholder="Tracking #"
+                onChange={e => update(i, { number: e.target.value })}
+                onBlur={e => {
+                  // Pasted a number into a blank row? Pick the carrier from its format
+                  const guess = guessCarrier(e.target.value, order.shipping_method)
+                  const patch = (!readTracking(order)[i] && guess !== 'Other') ? { carrier: guess } : {}
+                  update(i, patch, true)
+                }}
+                className={inputClass + ' flex-1 min-w-[160px]'} />
+              {r.carrier === 'Other' && (
+                <input type="url" aria-label="Tracking link" value={r.url || ''} placeholder="Tracking link (optional)"
+                  onChange={e => update(i, { url: e.target.value })} onBlur={() => update(i, {}, true)}
+                  className={inputClass + ` flex-1 min-w-[180px] ${urlErr ? 'border-red-400' : ''}`} />
+              )}
+              {href
+                ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline text-xs whitespace-nowrap">Track ↗</a>
+                : <span className="text-fp-muted text-xs w-12" />}
+              <button onClick={() => remove(i)} className="text-fp-muted hover:text-red-400 text-xs" aria-label="Remove tracking number">✕</button>
+              {urlErr && <p className="text-red-400 text-xs w-full">{urlErr}</p>}
+            </div>
+          )
+        })}
+      </div>
+      <button onClick={add} className="mt-2 text-fp-brand hover:text-fp-text text-xs">+ Add tracking number</button>
+      {note && <p className="text-yellow-500 text-xs mt-1">{note}</p>}
     </div>
   )
 }

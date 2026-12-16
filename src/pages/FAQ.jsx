@@ -60,7 +60,8 @@ const faqs = [
     items: [
       { q: 'What are Manufacturer Orders?', a: 'Manufacturer Orders track orders placed directly with manufacturers or distributors, separate from your vendor POs. They are linked to proposals and let you track fulfillment at the line-item level.' },
       { q: 'How do I track received quantities?', a: 'Open a Manufacturer Order and expand it to see individual line items. Enter the received quantity for each item as shipments arrive. The order status automatically updates to Partial or Received once quantities are entered.' },
-      { q: 'How do I update an order status?', a: 'On the Manufacturer Orders page, find your order and use the status dropdown to set it to Ordered, Partial, Received, or Cancelled. You can also update the expected delivery date and notes directly inline.' }
+      { q: 'How do I update an order status?', a: 'On the Manufacturer Orders page, find your order and use the status dropdown to set it to Ordered, Partial, Received, or Cancelled. You can also update the expected delivery date and notes directly inline.' },
+      { q: 'Can an order have more than one tracking number?', a: 'Yes. Open the order on the Orders page and click + Add tracking number for each package. Pick the carrier (UPS, FedEx, USPS, DHL or Other) — ForgePt guesses it from the number\'s format when you paste one in. For known carriers, a Track ↗ link opens the carrier\'s tracking page. For Other (freight, LTL), you can paste the carrier\'s tracking link; only normal https:// web links are accepted.' }
     ]
   },
   {

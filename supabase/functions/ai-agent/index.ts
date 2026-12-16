@@ -1123,6 +1123,8 @@ INVOICES: Create invoices from proposals or standalone. Track status (Draft, Sen
 
 PURCHASE ORDERS: Generate POs from proposal line items, grouped by vendor. Track PO status (Sent, Partial, Received, Cancelled).
 
+ORDERS (Orders page): Fulfillment orders created from a proposal with Create Order. Status steps Draft → In Production → Packed → Shipped → Delivered; ship-to, shipping method, expected ship date, notes, received qty per item. Tracking: add as many tracking numbers as needed (+ Add tracking number), each with a carrier (UPS, FedEx, USPS, DHL, Other); the carrier is guessed from the number's format, and Track ↗ opens the carrier's tracking page. For Other, a tracking link can be pasted (https:// only).
+
 JOBS: Track field installations linked to proposals. Assign technicians, set checklists, track progress. Technicians see their own jobs.
 
 SERVICE TICKETS: Help-desk style ticketing. Assign to techs, set priority (Low/Normal/High/Urgent). Clients can submit via inbound email. Dispatch board for visual scheduling.
