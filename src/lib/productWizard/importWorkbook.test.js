@@ -133,6 +133,10 @@ describe('importWizard — errors block, warnings allow', () => {
     expect(msgs.some(m => m.startsWith('Failed: EX-R-DOOR expected 9, got 4'))).toBe(true)
     expect(r.counts.testsPassed).toBe(2)
   })
+  it('blank template (no questions / no rules) is an error, not an empty wizard', () => {
+    const r = importWizard({ Questions: [...banner, qHeader, qRow('Q1', '', '', '', '', '', '', '')], Rules: [...banner, rHeader, rDisplay], 'Test Cases': [] }, catalog)
+    expect(r.errors.map(e => e.where)).toEqual(['Questions', 'Rules'])
+  })
   it('missing sheets', () => {
     expect(importWizard({}, catalog).errors.map(e => e.where)).toEqual(['Questions', 'Rules'])
   })

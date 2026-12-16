@@ -146,6 +146,10 @@ export function importWizard(sheets, catalog = []) {
     rules.push(rule)
   })
 
+  // An empty template must not save as an empty wizard
+  if (qRows && questions.length === 0) err('Questions', 'No questions found. Fill in the Question column (C) from row 5 on the Questions tab.')
+  if (rRows && !rules.some(r => r.rule_type === 'add_part')) err('Rules', 'No Add Part rules found. Add rules from row 6 on the Rules tab.')
+
   // Questions nothing refers to (no rule condition / qty, no show-if)
   questions.forEach(q => { if (q.show_if) usedKeys.add(q.show_if.question) })
   questions.filter(q => !usedKeys.has(q.question_key)).forEach(q => warn(`Questions ${q.question_key}`, `${q.question_key} isn't used by any rule`))

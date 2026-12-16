@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { useProfile } from '../../context/ProfileContext'
+import { nativeDownload } from '../../nativeDownload'
 import { importWizard, LIMITS } from '../../lib/productWizard/importWorkbook'
 import { fetchCatalog, workbookToSheets, fetchWizards, saveDraftVersion, publishVersion, unpublishVersion, deleteWizard } from '../../lib/productWizard/api'
 
@@ -39,6 +40,16 @@ export default function ProductWizardsTab() {
   useEffect(() => {
     fetch(TEMPLATE_URL, { method: 'HEAD' }).then(r => setHasTemplate(r.ok && !(r.headers.get('content-type') || '').includes('text/html'))).catch(() => {})
   }, [])
+
+  // nativeDownload works on web and in the iOS/Android apps (a plain <a download> doesn't in the app)
+  const downloadTemplate = async () => {
+    try {
+      const res = await fetch(TEMPLATE_URL)
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      await nativeDownload('ForgePt Product Wizard Template.xlsx', new Uint8Array(await res.arrayBuffer()),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    } catch (e) { flash(`Could not download the template: ${e.message}`, true) }
+  }
 
   const readFile = async (file) => {
     if (!file) return
@@ -102,7 +113,7 @@ export default function ProductWizardsTab() {
         </div>
         <div className="flex gap-2">
           {hasTemplate && (
-            <a href={TEMPLATE_URL} download className="bg-fp-inset text-fp-text px-4 py-2 rounded-lg text-sm hover:bg-fp-hover transition-colors">↓ Template</a>
+            <button onClick={downloadTemplate} className="bg-fp-inset text-fp-text px-4 py-2 rounded-lg text-sm hover:bg-fp-hover transition-colors">↓ Download template</button>
           )}
           {!imp && (
             <button onClick={() => setImp({ wizardId: null, name: '', category: '', fileName: '', parsed: null, busy: false })}
