@@ -6,6 +6,7 @@ import { importWizard, LIMITS } from '../../lib/productWizard/importWorkbook'
 import { fetchCatalog, workbookToSheets, fetchWizards, saveDraftVersion, publishVersion, unpublishVersion, deleteWizard, fetchVersionDefinition } from '../../lib/productWizard/api'
 import { validateDefinition } from '../../lib/productWizard/validate'
 import WizardEditor from './WizardEditor'
+import { definitionToSheets, buildWorkbook } from '../../lib/productWizard/exportWorkbook'
 
 const TEMPLATE_URL = '/templates/ForgePt-Product-Wizard-Template.xlsx'
 const inputClass = 'w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand'
@@ -98,6 +99,15 @@ export default function ProductWizardsTab() {
     try { await publishVersion(w.id, v.id); flash(`v${v.version} is live for reps.`); load() }
     catch (e) { flash(e.message, true) }
   }
+  // Excel export in the template layout (can be edited and uploaded again as a new version)
+  const doExport = async (w, v) => {
+    try {
+      const def = await fetchVersionDefinition(v.id)
+      const bytes = buildWorkbook(XLSX, definitionToSheets(def, { name: w.name, version: v.version }))
+      const safe = w.name.replace(/[^\w\- ]+/g, '').trim().slice(0, 60) || 'Product Wizard'
+      await nativeDownload(`${safe} v${v.version}.xlsx`, bytes, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    } catch (e) { flash(`Could not export: ${e.message}`, true) }
+  }
   const doUnpublish = async (w, v) => {
     if (!window.confirm(`Stop reps from using "${w.name}"? Quotes already built with it don't change.`)) return
     try { await unpublishVersion(v.id); flash('Unpublished.'); load() }
@@ -173,6 +183,10 @@ export default function ProductWizardsTab() {
                       className="bg-fp-inset text-fp-text px-3 py-1.5 rounded-lg text-xs hover:bg-fp-hover transition-colors">↑ Upload new version</button>
                     {latest && latest.status === 'draft' && (
                       <button onClick={() => doPublish(w, latest)} className="bg-fp-brand text-white px-3 py-1.5 rounded-lg text-xs font-semibold hover:bg-[#b5571f] transition-colors">Publish v{latest.version}</button>
+                    )}
+                    {(published || latest) && (
+                      <button onClick={() => doExport(w, published || latest)} title="Download as Excel (same layout as the template)"
+                        className="bg-fp-inset text-fp-text px-3 py-1.5 rounded-lg text-xs hover:bg-fp-hover transition-colors">↓ Export v{(published || latest).version}</button>
                     )}
                     {published && (
                       <button onClick={() => doUnpublish(w, published)} className="text-fp-muted hover:text-fp-text text-xs px-2">Unpublish</button>
