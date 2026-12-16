@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_MFR_SOW } from '../lib/defaultSow'
+import { fetchSpecSheetMap, specUrlFor, pdfPartCell, pdfLinkHook } from '../lib/specSheet'
 import { savePdf, nativeDownload } from '../nativeDownload'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -4123,17 +4124,20 @@ const analyzeDrawing = async () => {
           ? [['Item', 'Part #', 'Qty', 'MSRP', 'Unit Price', 'Total', ...complianceCols]]
           : [['Item', 'Part #', 'Qty', 'Unit Price', 'Total', ...complianceCols]]
       const complianceRow = (item) => showCompliance ? [item.lead_time || '—', item.country_of_origin || '—', item.berry_compliance || '—'] : []
+      // Part # links to the catalog product's spec sheet when it has one (blue + clickable); plain text otherwise
+      const specMap = await fetchSpecSheetMap(proposal?.org_id, lineItems.map(i => i.part_number_sku))
+      const partCell = (item) => pdfPartCell(item.part_number_sku || '—', item.part_number_sku ? specUrlFor(specMap, item.part_number_sku) : null)
       const pdfRow = (item) => isLumpSum
-        ? [item.item_name, item.part_number_sku || '—', item.quantity, ...complianceRow(item)]
+        ? [item.item_name, partCell(item), item.quantity, ...complianceRow(item)]
         : tierPdf
-          ? [item.item_name, item.part_number_sku || '—', item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtPct(item), fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
+          ? [item.item_name, partCell(item), item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtPct(item), fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
         : showMsrpCol
-          ? [item.item_name, item.part_number_sku || '—', item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
-          : [item.item_name, item.part_number_sku || '—', item.quantity, fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
+          ? [item.item_name, partCell(item), item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
+          : [item.item_name, partCell(item), item.quantity, fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
       const emptyFiller = isLumpSum ? 1 : tierPdf ? 5 : showMsrpCol ? 4 : 3
       const pdfFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Section Total', fmtMoney(total)]]
       const pdfMatFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Materials Total', fmtMoney(total)]]
-      const tableStyles = { theme: freshPdfStriped ? 'striped' : 'plain', headStyles: { fillColor: hdrFill, textColor: hdrText }, footStyles: { fillColor: hdrFill, textColor: hdrText, fontStyle: 'bold' }, alternateRowStyles: freshPdfStriped ? { fillColor: [245, 245, 245] } : { fillColor: [255, 255, 255] }, styles: { fontSize: 9 }, showFoot: 'lastPage' }
+      const tableStyles = { theme: freshPdfStriped ? 'striped' : 'plain', headStyles: { fillColor: hdrFill, textColor: hdrText }, footStyles: { fillColor: hdrFill, textColor: hdrText, fontStyle: 'bold' }, alternateRowStyles: freshPdfStriped ? { fillColor: [245, 245, 245] } : { fillColor: [255, 255, 255] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
 
       const renderPdfSection = (section) => {
         const secItems = lineItems.filter(l => l.section_id === section.id)

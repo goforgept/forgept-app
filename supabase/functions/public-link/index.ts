@@ -26,6 +26,38 @@ async function signProposal(token: string) {
   return data
 }
 
+// Spec sheet links: looked up from the org's catalog by part number. Only plain http(s) links with a real
+// domain are passed on; anything else is dropped. Missing column / any error → items unchanged.
+function safeSpecUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const s = raw.trim()
+  if (!s || s.length > 2000 || !/^https?:\/\//i.test(s) || /[\s<>"'`\\]/.test(s)) return null
+  try {
+    const u = new URL(s)
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || u.username || u.password) return null
+    if (!/^([a-z0-9-]+\.)+[a-z][a-z0-9-]+$/i.test(u.hostname)) return null
+    return u.href
+  } catch { return null }
+}
+
+async function withSpecSheets(orgId: string, items: any[]) {
+  const parts = [...new Set(items.map(i => String(i.part_number_sku ?? '').trim()).filter(Boolean))]
+  if (!orgId || !parts.length) return items
+  try {
+    const map = new Map<string, string>()
+    for (let i = 0; i < parts.length; i += 150) {
+      const { data, error } = await db.from('products').select('part_number, spec_sheet_url, active')
+        .eq('org_id', orgId).not('spec_sheet_url', 'is', null).in('part_number', parts.slice(i, i + 150))
+      if (error) return items
+      for (const r of [...(data || [])].sort((a: any, b: any) => Number(a.active !== false) - Number(b.active !== false))) {
+        const href = safeSpecUrl(r.spec_sheet_url)
+        if (href) map.set(String(r.part_number).trim().toLowerCase(), href)
+      }
+    }
+    return items.map(i => ({ ...i, spec_sheet_url: map.get(String(i.part_number_sku ?? '').trim().toLowerCase()) || null }))
+  } catch { return items }
+}
+
 async function signLoad(token: string) {
   const proposal = await signProposal(token)
   if (!proposal) return json({ error: 'This signing link is invalid or has expired.' }, 404)
@@ -38,6 +70,7 @@ async function signLoad(token: string) {
     // Manufacturer partner quotes: the tier and registered deal shown on the quote (absent until the tiers SQL has run)
     db.from('proposals').select('deal_reg_number, deal_reg_points, pricing_tiers(name)').eq('id', proposal.id).maybeSingle(),
   ])
+  const lineItems = await withSpecSheets(proposal.org_id, items.data || [])
   const t = tier.error ? null : tier.data
   const partnerPricing = t?.pricing_tiers?.name
     ? { tier_name: t.pricing_tiers.name, deal_reg_number: t.deal_reg_number || null, deal_reg_points: t.deal_reg_points || null }
@@ -45,7 +78,7 @@ async function signLoad(token: string) {
   return json({
     partnerPricing,
     proposal,
-    items: items.data || [],
+    items: lineItems,
     sections: sections.data || [],
     locations: locations.data || [],
     orgProfile: { ...(orgProf.data || {}), warranty_templates: org.data?.warranty_templates || [] },

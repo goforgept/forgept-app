@@ -5,6 +5,7 @@ import { publicLink } from '../lib/publicLink'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { RichTextDisplay, htmlToPlain, renderHtmlToPdf } from '../components/proposal/RichTextEditor'
+import { safeSpecUrl, pdfPartCell, pdfLinkHook } from '../lib/specSheet'
 
 export default function SignProposal() {
   const { token } = useParams()
@@ -152,10 +153,10 @@ export default function SignProposal() {
         : tierPdf ? [['Item', 'Part #', 'Qty', 'MSRP', 'Discount', 'Your Cost', 'Total']]
         : [['Item', 'Part #', 'Qty', 'Unit Price', 'Total']]
       const signRow = (i) => isLumpSum
-        ? [i.item_name, i.part_number_sku || '—', i.quantity]
-        : tierPdf ? [i.item_name, i.part_number_sku || '—', i.quantity, i.msrp_unit ? money(i.msrp_unit) : '—', disc(i), money(i.customer_price_unit), money(i.customer_price_total)]
-        : [i.item_name, i.part_number_sku || '—', i.quantity, `$${(i.customer_price_unit || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, `$${(i.customer_price_total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]
-      const signStyles = { headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage' }
+        ? [i.item_name, pdfPartCell(i.part_number_sku || '—', i.spec_sheet_url), i.quantity]
+        : tierPdf ? [i.item_name, pdfPartCell(i.part_number_sku || '—', i.spec_sheet_url), i.quantity, i.msrp_unit ? money(i.msrp_unit) : '—', disc(i), money(i.customer_price_unit), money(i.customer_price_total)]
+        : [i.item_name, pdfPartCell(i.part_number_sku || '—', i.spec_sheet_url), i.quantity, `$${(i.customer_price_unit || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, `$${(i.customer_price_total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]
+      const signStyles = { headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
 
       if (sectionData.length > 0) {
         const pageHeight = doc.internal.pageSize.getHeight()
@@ -584,7 +585,7 @@ export default function SignProposal() {
                     {items.map((item, i) => (
                       <tr key={i} className="border-b border-[#2a3d55]/50">
                         <td className="text-white py-3 pr-4">{item.item_name}</td>
-                        <td className="text-[#8A9AB0] py-3 pr-4">{item.part_number_sku || '—'}</td>
+                        <td className="text-[#8A9AB0] py-3 pr-4"><PartNumber item={item} /></td>
                         <td className="text-white py-3 pr-4 text-right">{item.quantity} {item.unit || 'ea'}</td>
                         {!isLumpSum && <>
                           <td className="text-white py-3 pr-4 text-right">${fmt(item.customer_price_unit)}</td>
@@ -752,7 +753,7 @@ export default function SignProposal() {
                         {lineItems.map((item, i) => (
                           <tr key={i} className="border-b border-[#2a3d55]/50">
                             <td className="text-white py-3 pr-4">{item.item_name}</td>
-                            <td className="text-[#8A9AB0] py-3 pr-4">{item.part_number_sku || '—'}</td>
+                            <td className="text-[#8A9AB0] py-3 pr-4"><PartNumber item={item} /></td>
                             <td className="text-white py-3 pr-4 text-right">{item.quantity} {item.unit || 'ea'}</td>
                             {!isLumpSum && <>
                               <td className="text-white py-3 pr-4 text-right">${fmt(item.customer_price_unit)}</td>
@@ -1000,4 +1001,13 @@ export default function SignProposal() {
       </div>
     </div>
   )
+}
+
+// Part # on the signing page: links to the product's spec sheet when there is a safe link
+function PartNumber({ item }) {
+  const text = item.part_number_sku || '—'
+  const href = item.part_number_sku ? safeSpecUrl(item.spec_sheet_url) : null
+  return href
+    ? <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">{text}</a>
+    : text
 }

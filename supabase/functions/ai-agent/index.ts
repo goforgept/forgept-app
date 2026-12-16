@@ -786,6 +786,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
             your_cost: money(p.your_cost), markup_percent: markup,
             customer_price: cost > 0 ? money(cost * (1 + markup / 100)) : null,
             ...(ownTiers.length ? { tier_prices, discountable: p.discountable !== false } : {}),
+            spec_sheet_url: typeof p.spec_sheet_url === "string" && /^https?:\/\//i.test(p.spec_sheet_url) ? p.spec_sheet_url : null,
             source: "own catalog",
           }
         })
@@ -1133,6 +1134,10 @@ CONTRACTS: Track service agreements and maintenance contracts. Alert on expiring
 DESIGNER: Floor plan design tool — upload drawings, place security/AV symbols, assign products from catalog. Approve & Push to BOM writes all devices + labor to the proposal automatically.
 
 PRODUCT LIBRARY: Org-wide product catalog. Import from Excel or QuickBooks. Used in proposals and Designer placements.
+
+CATALOG & SPEC SHEETS: Each product on the Catalog page can have a Spec Sheet Link (an https:// web address to the product's data sheet). Add it in the New Product form or with Edit on the product row; the Excel template also has a "Spec Sheet URL" column. Only normal web links are accepted (no javascript:, data: or file links, no links with a username/password, no bare IP addresses); a typed link without https:// gets it added. The form shows which website the link goes to and has a Test link button. On proposal PDFs and the client signing page, any line whose part number matches a catalog product with a link shows the part # in blue and clickable; lines without a link stay plain. Links are looked up when the PDF is made, so adding a link later also updates older proposals.
+
+PROPOSAL DEFAULTS: Settings → Proposals → Proposal Defaults has a Cover Page toggle that sets whether new proposals start with a cover page (each proposal can still be switched on/off). Manufacturers also get a Standard Scope of Work in Settings → Proposals (reps click "Use standard SOW" on a proposal instead of generating one with AI) and Product Wizards (Settings → Product Wizards: question-and-rule wizards that build a parts list; edit in the app or upload/export Excel; run from the proposal parts list).
 
 REPORTS: Revenue by rep, proposal win rates, pipeline analytics. Admin-only. Sales KPIs page has a period filter — use the ‹ › arrows to navigate to previous weeks or months, and the Weekly/Monthly buttons to switch period type.
 

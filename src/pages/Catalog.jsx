@@ -5,12 +5,14 @@ import * as XLSX from 'xlsx'
 import PricingTiersModal from '../components/PricingTiersModal'
 import { useProfile } from '../context/ProfileContext'
 import { SUBSCRIPTION_TERMS, termLabel, subscriptionTerm } from '../lib/pricingTiers'
+import { parseSpecUrl, safeSpecUrl, specDomain } from '../lib/specSheet'
 
 const emptyForm = {
   name: '', part_number: '', description: '', category: '',
   unit: 'ea', msrp: '', your_cost: '', default_markup_percent: '35', discountable: true,
   // Manufacturer subscriptions: each term is its own SKU — '' = one-time, else the prepaid term in months
   term_months: '',
+  spec_sheet_url: '',
 }
 
 export default function Catalog({ isAdmin, featureProposals = true, featureCRM = false }) {
@@ -36,10 +38,14 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
   // Drop cost/markup from what manufacturers save, so any stored values are left untouched
   const withoutCost = (row) => { if (!isMfr) return row; const { your_cost: _c, default_markup_percent: _m, ...rest } = row; return rest }
   // Form → products row. Subscription fields are manufacturer-only.
-  const toRow = (f) => {
-    const { term_months, ...rest } = f
+  // Spec sheet link: only sent when there is one (or the product already has the column), so the catalog
+  // keeps working before the database update has run.
+  const toRow = (f, { hasSpecColumn = false } = {}) => {
+    const { term_months, spec_sheet_url, ...rest } = f
+    const spec = parseSpecUrl(spec_sheet_url).url
     const row = withoutCost({
       ...rest,
+      ...(spec || hasSpecColumn ? { spec_sheet_url: spec } : {}),
       msrp: parseFloat(f.msrp) || null,
       your_cost: parseFloat(f.your_cost) || null,
       default_markup_percent: parseFloat(f.default_markup_percent) || 35,
@@ -52,7 +58,24 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
     name: p.name, part_number: p.part_number || '', description: p.description || '', category: p.category || '', unit: p.unit || 'ea',
     msrp: p.msrp || '', your_cost: p.your_cost || '', default_markup_percent: p.default_markup_percent || '35', discountable: p.discountable !== false,
     term_months: subscriptionTerm(p) || '',
+    spec_sheet_url: p.spec_sheet_url || '',
   })
+  const specError = (f) => parseSpecUrl(f.spec_sheet_url).error
+  // Link field with a live check: shows where the link goes, or why it's refused
+  const specInput = (f, setF, small = false, id) => {
+    const err = specError(f)
+    const href = !err && parseSpecUrl(f.spec_sheet_url).url
+    return (
+      <div>
+        <input id={id} type="url" inputMode="url" value={f.spec_sheet_url || ''} placeholder="https://… spec sheet link (optional)"
+          onChange={e => setF(prev => ({ ...prev, spec_sheet_url: e.target.value }))}
+          className={`w-full bg-fp-inset text-fp-text border rounded ${small ? 'px-2 py-1 text-xs' : 'rounded-lg px-3 py-2 text-sm'} focus:outline-none ${err ? 'border-red-400' : 'border-fp-border focus:border-fp-brand'}`} />
+        {err ? <p className="text-red-400 text-xs mt-1">{err}</p>
+          : href ? <p className="text-fp-muted text-xs mt-1">Goes to <span className="text-fp-text">{specDomain(href)}</span> · <a href={href} target="_blank" rel="noopener noreferrer" className="text-fp-brand hover:underline">Test link ↗</a></p>
+          : null}
+      </div>
+    )
+  }
   const termSelect = (f, setF, small = false) => (
     <select value={f.term_months || ''} onChange={e => setF(prev => ({ ...prev, term_months: e.target.value }))} aria-label="Billing"
       className={`${small ? 'px-1 py-0.5 text-xs' : 'px-3 py-2 text-sm'} bg-fp-inset text-fp-text border border-fp-border rounded focus:outline-none focus:border-fp-brand`}>
@@ -84,6 +107,7 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
 
   const handleAdd = async () => {
     if (!form.name) { setError('Product name is required'); return }
+    if (specError(form)) { setError(`Spec sheet link: ${specError(form)}`); return }
     setSaving(true)
     setError(null)
     const { error } = await supabase.from('products').insert({ ...toRow(form), org_id: orgId })
@@ -96,7 +120,9 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
   }
 
   const handleEdit = async (id) => {
-    const { error } = await supabase.from('products').update(toRow(editForm)).eq('id', id)
+    if (specError(editForm)) { setError(`Spec sheet link: ${specError(editForm)}`); return }
+    const orig = products.find(p => p.id === id)
+    const { error } = await supabase.from('products').update(toRow(editForm, { hasSpecColumn: !!orig && 'spec_sheet_url' in orig })).eq('id', id)
     if (error) { setError(error.message); return }
     setSuccess('Product updated')
     setEditingId(null)
@@ -110,11 +136,11 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
 
   const downloadTemplate = () => {
     const headers = isMfr
-      ? ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Discountable', 'Term (years)']
-      : ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Your Cost', 'Default Markup %', 'Discountable']
+      ? ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Discountable', 'Term (years)', 'Spec Sheet URL']
+      : ['Name', 'Part Number', 'Description', 'Category', 'Unit', 'MSRP', 'Your Cost', 'Default Markup %', 'Discountable', 'Spec Sheet URL']
     const example = isMfr
-      ? ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', 'Yes', '']
-      : ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', '50.00', '35', 'Yes']
+      ? ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', 'Yes', '', 'https://www.example.com/spec-sheet.pdf']
+      : ['Example Product', 'SKU-001', 'Product description', 'Hardware', 'ea', '100.00', '50.00', '35', 'Yes', 'https://www.example.com/spec-sheet.pdf']
     const ws = XLSX.utils.aoa_to_sheet([headers, example])
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, 'Catalog')
@@ -149,7 +175,17 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
         return { is_subscription: !!m, term_months: m }
       }
 
-      const parsed = rows.filter(r => r['Name'] || r['name']).map(r => withoutCost({
+      // Spec sheet links: same check as the form; bad ones are dropped (and counted), never saved
+      let badLinks = 0
+      const specFromRow = (r) => {
+        const { url, error } = parseSpecUrl(r['Spec Sheet URL'] ?? r['Spec Sheet'] ?? r['spec_sheet_url'] ?? '')
+        if (error) badLinks++
+        return url || null
+      }
+      const named = rows.filter(r => r['Name'] || r['name'])
+      const specs = named.map(specFromRow)
+      const anySpec = specs.some(Boolean)
+      const parsed = named.map((r, idx) => withoutCost({
         org_id: orgId,
         name: r['Name'] || r['name'] || '',
         part_number: r['Part Number'] || r['part_number'] || '',
@@ -163,13 +199,15 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
         default_markup_percent: parseFloat(clean(r['Default Markup %'] || r['default_markup_percent'])) || 35,
         active: true,
         ...(isMfr ? subscriptionFromRow(r) : {}),
+        // Same keys on every row; only sent when the file has links
+        ...(anySpec ? { spec_sheet_url: specs[idx] } : {}),
       }))
 
       if (parsed.length > 0) {
         const { error } = await supabase.from('products').insert(parsed)
         if (error) { setError(error.message); setUploading(false); return }
         setUploadedCount(parsed.length)
-        setSuccess(`${parsed.length} products imported successfully`)
+        setSuccess(`${parsed.length} products imported successfully${badLinks ? ` · ${badLinks} spec sheet link${badLinks === 1 ? '' : 's'} skipped (not a valid web address)` : ''}`)
         fetchData()
       }
       setUploading(false)
@@ -245,6 +283,10 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                 </div>
               ))}
             </div>
+            <div className="mb-4">
+              <label htmlFor="new-product-spec" className="text-fp-muted text-xs mb-1 block">Spec Sheet Link</label>
+              {specInput(form, setForm, false, 'new-product-spec')}
+            </div>
             <label className="flex items-center gap-2 text-fp-text text-sm mb-4 cursor-pointer">
               <input type="checkbox" checked={form.discountable !== false} onChange={e => setForm(prev => ({ ...prev, discountable: e.target.checked }))} />
               Partner tier discounts apply <span className="text-fp-muted text-xs">(untick for training, services or anything always sold at MSRP)</span>
@@ -312,6 +354,7 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                             <input type="text" value={editForm[field]} onChange={e => setEditForm(prev => ({ ...prev, [field]: e.target.value }))}
                               className="w-full bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
                             {field === 'msrp' && isMfr && <div className="mt-1">{termSelect(editForm, setEditForm, true)}</div>}
+                            {field === 'part_number' && <div className="mt-1 min-w-[180px]">{specInput(editForm, setEditForm, true)}</div>}
                           </td>
                         ))}
                         <td className="pr-2 py-1">
@@ -332,7 +375,13 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                     ) : (
                       <tr key={p.id} className="border-b border-fp-border/30 hover:bg-fp-inset/30 transition-colors">
                         <td className="text-fp-text py-3 pr-4 font-medium">{p.name}</td>
-                        <td className="text-fp-muted py-3 pr-4">{p.part_number || '—'}</td>
+                        <td className="text-fp-muted py-3 pr-4">
+                          {p.part_number || '—'}
+                          {safeSpecUrl(p.spec_sheet_url) && (
+                            <a href={safeSpecUrl(p.spec_sheet_url)} target="_blank" rel="noopener noreferrer" title={specDomain(p.spec_sheet_url)}
+                              className="block text-blue-500 hover:underline text-xs">Spec sheet ↗</a>
+                          )}
+                        </td>
                         <td className="text-fp-muted py-3 pr-4">{p.category || '—'}</td>
                         <td className="text-fp-muted py-3 pr-4">{p.unit || 'ea'}</td>
                         <td className="text-fp-text py-3 pr-4">

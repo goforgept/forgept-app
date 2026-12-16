@@ -1124,6 +1124,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
             markup_percent: markup,
             customer_price: cost > 0 ? money(cost * (1 + markup / 100)) : null,
             ...(ownTiers.length ? { tier_prices, discountable: p.discountable !== false } : {}),
+            spec_sheet_url: typeof p.spec_sheet_url === "string" && /^https?:\/\//i.test(p.spec_sheet_url) ? p.spec_sheet_url : null,
             source: "own catalog",
           }
         })
