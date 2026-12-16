@@ -2,7 +2,7 @@
 // No prices. Tracking numbers and spec-sheet part numbers are clickable.
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import { readTracking, trackingUrl } from './tracking'
+import { readTracking, trackingUrl, trackingForItem } from './tracking'
 import { pdfPartCell, pdfLinkHook, specUrlFor } from './specSheet'
 
 const hexToRgb = (hex) => {
@@ -111,13 +111,19 @@ export async function buildOrderPdf({ order, proposal, brand, specMap }) {
   // Items (no prices). "Shipped" column once anything has shipped.
   const items = order.manufacturer_order_items || []
   const anyShipped = items.some(i => (Number(i.received_qty) || 0) > 0)
-  const head = [['Item', 'Part #', 'Ordered', ...(anyShipped ? ['Shipped'] : [])]]
-  const body = items.map(i => [
-    i.item_name || '',
-    pdfPartCell(i.part_number_sku || '—', i.part_number_sku ? specUrlFor(specMap, i.part_number_sku) : null),
-    `${i.quantity ?? ''} ${i.unit || ''}`.trim(),
-    ...(anyShipped ? [String(Number(i.received_qty) || 0)] : []),
-  ])
+  // Per-item carrier/tracking when items ship separately (e.g. some UPS, some FedEx)
+  const anyItemTracking = items.some(i => trackingForItem(order, i))
+  const head = [['Item', 'Part #', 'Ordered', ...(anyShipped ? ['Shipped'] : []), ...(anyItemTracking ? ['Tracking'] : [])]]
+  const body = items.map(i => {
+    const t = trackingForItem(order, i)
+    return [
+      i.item_name || '',
+      pdfPartCell(i.part_number_sku || '—', i.part_number_sku ? specUrlFor(specMap, i.part_number_sku) : null),
+      `${i.quantity ?? ''} ${i.unit || ''}`.trim(),
+      ...(anyShipped ? [String(Number(i.received_qty) || 0)] : []),
+      ...(anyItemTracking ? [t ? pdfPartCell(`${t.carrier} ${t.number}`, trackingUrl(t)) : '—'] : []),
+    ]
+  })
   if (items.length) {
     autoTable(doc, {
       startY: y + 2, head, body,

@@ -18,6 +18,7 @@ export default function ProposalHeader({
   openEditClientModal, clientAddress, locationName, collaborators, orgProfiles,
   updateStatus, updateStage, pipelineStages = [], onUpdateRep,
   linkedJob, onCreateJob,
+  linkedOrder, onCreateOrder,
   quoteNumberError, setQuoteNumberError,
   saveQuoteNumber, setEditingQuoteNumber,
   saveContractNumber, setEditingContractNumber,
@@ -223,6 +224,21 @@ export default function ProposalHeader({
               </div>
             )}
           </div>
+
+          {/* Won — linked order chip (manufacturers) */}
+          {proposal?.status === 'Won' && (linkedOrder || onCreateOrder) && (
+            linkedOrder ? (
+              <a href={`/orders?open=${linkedOrder.id}`}
+                className="text-green-400 text-xs font-semibold hover:underline">
+                View Order ({linkedOrder.order_number}) →
+              </a>
+            ) : (
+              <button onClick={onCreateOrder}
+                className="text-[#C8622A] text-xs font-semibold hover:underline">
+                + Create Order
+              </button>
+            )
+          )}
 
           {/* Won — linked job chip */}
           {proposal?.status === 'Won' && (

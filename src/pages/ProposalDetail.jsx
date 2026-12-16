@@ -69,6 +69,16 @@ export default function ProposalDetail({ isAdmin }) {
   ])
   const [orgLaborRates, setOrgLaborRates] = useState([])
   const [resolvedLogoUrl, setResolvedLogoUrl] = useState(null)
+  const [linkedOrder, setLinkedOrder] = useState(null)
+  // Manufacturers: the fulfillment order made from this deal (shown at the top once Won)
+  useEffect(() => {
+    if (profile?.organizations?.org_type !== 'manufacturer' || proposal?.status !== 'Won' || !id) return
+    let alive = true
+    supabase.from('manufacturer_orders').select('id, order_number').eq('proposal_id', id)
+      .order('created_at', { ascending: true }).limit(1)
+      .then(({ data }) => { if (alive && data?.[0]) setLinkedOrder(data[0]) })
+    return () => { alive = false }
+  }, [profile?.organizations?.org_type, proposal?.status, id])
   const [loading, setLoading] = useState(true)
   const [editingBOM, setEditingBOM] = useState(false)
   const [editLines, setEditLines] = useState([])
@@ -561,6 +571,7 @@ export default function ProposalDetail({ isAdmin }) {
       const res = await ensureOrderForWon(id)
       if (res.error) alert(res.error)
       if (res.created) logActivity(`Fulfillment order ${res.order.order_number} created on Won`)
+      if (res.order) setLinkedOrder(res.order)
     } else if (newStatus === 'Won') {
       // Check if a job already exists for this proposal
       const { data: existingJob } = await supabase
@@ -622,8 +633,10 @@ export default function ProposalDetail({ isAdmin }) {
       // All agreements have dates — create contract rows now
       await createContractRows(slaContracts, monitoringContracts)
     }
-    await supabase.from('proposals').update({ status: newStatus, ...stageUpdate }).eq('id', id)
-    setProposal(prev => ({ ...prev, status: newStatus, ...stageStateUpdate }))
+    // Marking Sent stamps today's date (kept if it already has one, e.g. sent by email earlier)
+    const sentUpdate = newStatus === 'Sent' && !proposal?.sent_at ? { sent_at: new Date().toISOString() } : {}
+    await supabase.from('proposals').update({ status: newStatus, ...stageUpdate, ...sentUpdate }).eq('id', id)
+    setProposal(prev => ({ ...prev, status: newStatus, ...stageStateUpdate, ...sentUpdate }))
     logActivity(`Status changed to ${newStatus}`)
 
     // Sync stage change to Zoho Deal (fire-and-forget)
@@ -729,7 +742,8 @@ export default function ProposalDetail({ isAdmin }) {
 
   const updateSentAt = async (newDate) => {
     const iso = newDate ? new Date(newDate + 'T12:00:00').toISOString() : null
-    await supabase.from('proposals').update({ sent_at: iso }).eq('id', id)
+    const { data: saved, error } = await supabase.from('proposals').update({ sent_at: iso }).eq('id', id).select('id')
+    if (error || !saved?.length) { alert(`Sent date was not saved: ${error?.message || "you don't have permission to edit this proposal."}`); return }
     setProposal(prev => ({ ...prev, sent_at: iso }))
   }
 
@@ -3335,6 +3349,7 @@ export default function ProposalDetail({ isAdmin }) {
       )
       logActivity(`Fulfillment order ${finalOrderNumber} created — ${lineItems.length} items`)
       setShowOrderModal(false)
+      setLinkedOrder(prev => prev || { id: order.id, order_number: order.order_number })
       setOrderNumber('')
       setOrderExpectedShip('')
       alert(`Order ${finalOrderNumber} created — ${lineItems.length} items ready to fulfill.`)
@@ -4610,6 +4625,7 @@ const analyzeDrawing = async () => {
           onCreateRevision={createRevision}
           onDuplicate={() => setShowDuplicateModal(true)}
           linkedJob={orgType === 'manufacturer' ? null : linkedJob} onCreateJob={orgType === 'manufacturer' ? null : createLinkedJob}
+          linkedOrder={orgType === 'manufacturer' ? linkedOrder : null} onCreateOrder={orgType === 'manufacturer' && canEdit && lineItems.length > 0 ? () => setShowOrderModal(true) : null}
           canEdit={canEdit}
         />
 

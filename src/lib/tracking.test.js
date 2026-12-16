@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 vi.mock('../supabase', () => ({ supabase: {} }))
-const { guessCarrier, trackingUrl, normalizeTracking, readTracking, cleanTrackingNumber } = await import('./tracking')
+const { guessCarrier, trackingUrl, normalizeTracking, readTracking, cleanTrackingNumber, trackingForItem, trackingLabel } = await import('./tracking')
 
 describe('tracking', () => {
   it('guesses carriers from the number', () => {
@@ -25,15 +25,23 @@ describe('tracking', () => {
       { carrier: 'Other', number: 'PRO-55', url: 'freightco.com/t/55' },
       { carrier: 'Other', number: 'PRO-56', url: 'javascript:alert(1)' },
       { carrier: 'Bogus', number: '' },
-    ])).toEqual([
+    ]).map(({ id, ...rest }) => { expect(id).toBeTruthy(); return rest })).toEqual([
       { carrier: 'UPS', number: '1Z999AA10123456784' },
       { carrier: 'Other', number: 'PRO-55', url: 'https://freightco.com/t/55' },
       { carrier: 'Other', number: 'PRO-56' },
     ])
+    expect(normalizeTracking([{ id: 'keep', carrier: 'UPS', number: '1Z1' }])[0].id).toBe('keep')
   })
   it('reads the old single field', () => {
-    expect(readTracking({ tracking_number: '1Z999AA10123456784' })).toEqual([{ carrier: 'UPS', number: '1Z999AA10123456784' }])
-    expect(readTracking({ tracking_numbers: [{ carrier: 'DHL', number: '1234567890' }], tracking_number: 'x' })).toEqual([{ carrier: 'DHL', number: '1234567890' }])
+    expect(readTracking({ tracking_number: '1Z999AA10123456784' })).toEqual([{ id: 't0', carrier: 'UPS', number: '1Z999AA10123456784' }])
+    expect(readTracking({ tracking_numbers: [{ carrier: 'DHL', number: '1234567890' }], tracking_number: 'x' })).toEqual([{ id: 't0', carrier: 'DHL', number: '1234567890' }])
     expect(readTracking({})).toEqual([])
+  })
+  it('finds an item\'s tracking', () => {
+    const order = { tracking_numbers: [{ id: 'a', carrier: 'UPS', number: '1Z999AA10123456784' }, { id: 'b', carrier: 'FedEx', number: '123456789012' }] }
+    expect(trackingForItem(order, { tracking_id: 'b' }).carrier).toBe('FedEx')
+    expect(trackingForItem(order, { tracking_id: 'gone' })).toBeNull()
+    expect(trackingForItem(order, {})).toBeNull()
+    expect(trackingLabel({ carrier: 'UPS', number: '1Z999AA10123456784' })).toBe('UPS 1Z999AA1…6784')
   })
 })

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { useProfile } from '../context/ProfileContext'
-import { CARRIERS, guessCarrier, trackingUrl, normalizeTracking, readTracking } from '../lib/tracking'
+import { CARRIERS, guessCarrier, trackingUrl, normalizeTracking, readTracking, newTrackingId, trackingForItem, trackingLabel } from '../lib/tracking'
 import { parseSpecUrl, fetchSpecSheetMap } from '../lib/specSheet'
 import { savePdf } from '../nativeDownload'
 
@@ -28,6 +28,23 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
   const navigate = useNavigate()
   const isMfr = profile?.organizations?.org_type === 'manufacturer'
   const [pdfBusy, setPdfBusy] = useState(null)
+  // /orders?open=<id> (from the proposal's "View Order" link) opens that order
+  const [searchParams] = useSearchParams()
+  const openId = searchParams.get('open')
+  useEffect(() => {
+    if (!openId || !orders.some(o => o.id === openId)) return
+    setExpandedOrder(openId)
+    setTimeout(() => document.getElementById(`order-${openId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }, [openId, orders.length])
+
+  // Which tracking number (package) a line item shipped in
+  const updateItemTracking = async (orderId, itemId, trackingId) => {
+    const { error } = await supabase.from('manufacturer_order_items').update({ tracking_id: trackingId || null }).eq('id', itemId)
+    if (error) { alert(`Not saved: ${error.message}`); return }
+    setOrders(prev => prev.map(o => o.id !== orderId ? o : {
+      ...o, manufacturer_order_items: o.manufacturer_order_items.map(i => i.id === itemId ? { ...i, tracking_id: trackingId || null } : i),
+    }))
+  }
 
   useEffect(() => { if (profile?.org_id) fetchOrders() }, [profile?.org_id])
 
@@ -182,7 +199,7 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
               const receivedSome = items.some(i => (i.received_qty || 0) > 0)
 
               return (
-                <div key={order.id} className="bg-fp-card rounded-xl overflow-hidden">
+                <div key={order.id} id={`order-${order.id}`} className="bg-fp-card rounded-xl overflow-hidden">
                   {/* Order header */}
                   <div className="p-5 cursor-pointer hover:bg-fp-hover transition-colors"
                     onClick={() => setExpandedOrder(isExpanded ? null : order.id)}>
@@ -284,6 +301,7 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
                               <th className="text-fp-muted text-left py-2 text-xs font-normal">Part #</th>
                               <th className="text-fp-muted text-right py-2 text-xs font-normal">Ordered</th>
                               <th className="text-fp-muted text-right py-2 text-xs font-normal">Received</th>
+                              {readTracking(order).length > 0 && <th className="text-fp-muted text-left py-2 pl-3 text-xs font-normal">Shipped via</th>}
                               <th className="text-fp-muted text-right py-2 text-xs font-normal">Cost</th>
                               <th className="text-fp-muted text-center py-2 text-xs font-normal">Status</th>
                             </tr>
@@ -303,6 +321,22 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
                                       min={0} max={item.quantity}
                                       className="w-16 bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-0.5 text-xs text-right focus:outline-none focus:border-fp-brand" />
                                   </td>
+                                  {readTracking(order).length > 0 && (() => {
+                                    const t = trackingForItem(order, item)
+                                    const href = t && trackingUrl(t)
+                                    return (
+                                      <td className="py-2 pl-3 pr-2">
+                                        <div className="flex items-center gap-2">
+                                          <select aria-label="Shipped via" value={t?.id || ''} onChange={e => updateItemTracking(order.id, item.id, e.target.value)}
+                                            className="bg-fp-inset text-fp-text border border-fp-border rounded px-1.5 py-0.5 text-xs focus:outline-none focus:border-fp-brand max-w-[170px]">
+                                            <option value="">—</option>
+                                            {readTracking(order).map(tr => <option key={tr.id} value={tr.id}>{trackingLabel(tr)}</option>)}
+                                          </select>
+                                          {href && <a href={href} target="_blank" rel="noopener noreferrer" className="text-blue-500 hover:underline text-xs">↗</a>}
+                                        </div>
+                                      </td>
+                                    )
+                                  })()}
                                   <td className="text-fp-muted py-2 text-right text-xs">${(item.total_cost || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
                                   <td className="py-2 text-center">
                                     <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
@@ -373,7 +407,7 @@ function TrackingEditor({ order, inputClass, onSaved }) {
     if (commit) save(next)
   }
   const remove = (i) => { const next = rows.filter((_, j) => j !== i); setRows(next); save(next) }
-  const add = () => setRows(prev => [...prev, { carrier: guessCarrier('', order.shipping_method) === 'Other' ? 'UPS' : guessCarrier('', order.shipping_method), number: '' }])
+  const add = () => setRows(prev => [...prev, { id: newTrackingId(), carrier: guessCarrier('', order.shipping_method) === 'Other' ? 'UPS' : guessCarrier('', order.shipping_method), number: '' }])
 
   return (
     <div>

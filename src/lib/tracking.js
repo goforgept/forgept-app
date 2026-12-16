@@ -43,14 +43,28 @@ export function normalizeTracking(list) {
       const number = cleanTrackingNumber(e.number)
       const carrier = CARRIERS.includes(e.carrier) ? e.carrier : 'Other'
       const url = carrier === 'Other' ? (parseSpecUrl(e.url).url || null) : null
-      return { carrier, number, ...(url ? { url } : {}) }
+      return { id: e.id || newTrackingId(), carrier, number, ...(url ? { url } : {}) }
     })
     .filter(e => e.number)
 }
 
-/** An order's tracking list; falls back to the old single tracking_number field. */
+/** Stable id so line items can point at a tracking number ("shipped via"). */
+export const newTrackingId = () => (globalThis.crypto?.randomUUID?.() || `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`)
+
+/** An order's tracking list (each with an id); falls back to the old single tracking_number field. */
 export function readTracking(order) {
-  if (Array.isArray(order?.tracking_numbers) && order.tracking_numbers.length) return order.tracking_numbers
+  if (Array.isArray(order?.tracking_numbers) && order.tracking_numbers.length) {
+    return order.tracking_numbers.map((t, i) => ({ ...t, id: t.id || `t${i}` }))
+  }
   const n = cleanTrackingNumber(order?.tracking_number)
-  return n ? [{ carrier: guessCarrier(n, order?.shipping_method), number: n }] : []
+  return n ? [{ id: 't0', carrier: guessCarrier(n, order?.shipping_method), number: n }] : []
+}
+
+/** The tracking entry a line item ships with, or null. */
+export const trackingForItem = (order, item) => (item?.tracking_id && readTracking(order).find(t => t.id === item.tracking_id)) || null
+
+/** Short label: "UPS 1Z999AA1…6784". */
+export const trackingLabel = (t) => {
+  const n = String(t?.number || '')
+  return `${t?.carrier || ''} ${n.length > 14 ? `${n.slice(0, 8)}…${n.slice(-4)}` : n}`.trim()
 }
