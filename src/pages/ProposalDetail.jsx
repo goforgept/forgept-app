@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_MFR_SOW } from '../lib/defaultSow'
 import { fetchSpecSheetMap, specUrlFor, pdfPartCell, pdfLinkHook } from '../lib/specSheet'
+import { ensureOrderForWon } from '../lib/wonOrder'
 import { savePdf, nativeDownload } from '../nativeDownload'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -555,7 +556,12 @@ export default function ProposalDetail({ isAdmin }) {
   const updateStatus = async (newStatus, stageId = null) => {
     const stageUpdate = stageId !== null ? { pipeline_stage_id: stageId } : {}
     const stageStateUpdate = stageId !== null ? { pipeline_stage_id: stageId } : {}
-    if (newStatus === 'Won') {
+    if (newStatus === 'Won' && orgType === 'manufacturer') {
+      // Manufacturers ship product: a Won deal becomes an order on the Orders page, not a job
+      const res = await ensureOrderForWon(id)
+      if (res.error) alert(res.error)
+      if (res.created) logActivity(`Fulfillment order ${res.order.order_number} created on Won`)
+    } else if (newStatus === 'Won') {
       // Check if a job already exists for this proposal
       const { data: existingJob } = await supabase
         .from('jobs')
@@ -4603,7 +4609,7 @@ const analyzeDrawing = async () => {
           onArchive={archiveProposal} onRestore={restoreProposal}
           onCreateRevision={createRevision}
           onDuplicate={() => setShowDuplicateModal(true)}
-          linkedJob={linkedJob} onCreateJob={createLinkedJob}
+          linkedJob={orgType === 'manufacturer' ? null : linkedJob} onCreateJob={orgType === 'manufacturer' ? null : createLinkedJob}
           canEdit={canEdit}
         />
 

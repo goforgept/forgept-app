@@ -6,6 +6,7 @@ import PipelineStagesModal from '../components/pipeline/PipelineStagesModal'
 import { statusForStage, stageOf, closeDateStatus } from '../lib/pipeline'
 import { usePermissions } from '../hooks/usePermissions'
 import { useProfile } from '../context/ProfileContext'
+import { ensureOrderForWon } from '../lib/wonOrder'
 import MarginOrMsrp from '../components/MarginOrMsrp'
 import { regionMemberIds } from '../lib/regions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER } from '../components/tags/tags'
@@ -153,8 +154,12 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
       .update({ pipeline_stage_id: stage.id, status: newStatus })
       .eq('id', dragging.id)
 
-    // Create a job when moving to Won (or fix status if one already exists)
-    if (newStatus === 'Won') {
+    // Manufacturers: Won → an order on the Orders page (never a job)
+    if (newStatus === 'Won' && isMfr) {
+      const res = await ensureOrderForWon(dragging.id)
+      if (res.error) alert(res.error)
+    // Integrators: create a job when moving to Won (or fix status if one already exists)
+    } else if (newStatus === 'Won') {
       const { data: existingJob } = await supabase
         .from('jobs')
         .select('id, status')

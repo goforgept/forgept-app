@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { ensureOrderForWon, isManufacturerOrg } from "../_shared/wonOrder.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { validateUser, corsHeaders } from "../_shared/auth.ts"
 import { checkAndIncrementAIUsage } from "../_shared/ai-usage.ts"
@@ -876,7 +877,11 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       if (!proposal) return { error: "No matching proposal found." }
       if (proposal.status === input.status) return { error: `Proposal is already marked ${input.status}.` }
 
-      if (input.status === "Won") {
+      if (input.status === "Won" && await isManufacturerOrg(supabase, orgId)) {
+        // Manufacturers: Won → an order on the Orders page, not a job
+        const res = await ensureOrderForWon(supabase, proposal.id)
+        if (res.error) console.error("won order:", res.error)
+      } else if (input.status === "Won") {
         // Create a job for Won proposals
         const { data: existingJob } = await supabase.from("jobs").select("id").eq("proposal_id", proposal.id).maybeSingle()
         if (!existingJob) {
@@ -1123,7 +1128,7 @@ INVOICES: Create invoices from proposals or standalone. Track status (Draft, Sen
 
 PURCHASE ORDERS: Generate POs from proposal line items, grouped by vendor. Track PO status (Sent, Partial, Received, Cancelled).
 
-ORDERS (Orders page): Fulfillment orders created from a proposal with Create Order. Status steps Draft → In Production → Packed → Shipped → Delivered; ship-to, shipping method, expected ship date, notes, received qty per item. Tracking: add as many tracking numbers as needed (+ Add tracking number), each with a carrier (UPS, FedEx, USPS, DHL, Other); the carrier is guessed from the number's format, and Track ↗ opens the carrier's tracking page. For Other, a tracking link can be pasted (https:// only). Manufacturers can click ↓ PDF on an order for a customer copy (their logo, color and font; no prices; tracking links; items and quantities; Order Confirmation before shipping, Shipping Confirmation after). The "Notes to customer" box is printed on that PDF; the regular Notes field is internal.
+ORDERS (Orders page): Fulfillment orders. For manufacturers, marking a deal Won (on the proposal, by dragging it to Won on the Pipeline, through the AI agent, or when the customer e-signs) automatically creates an order with all its items — manufacturers don't get jobs. Convert to Order in the parts list's More menu still works if one is needed manually. Status steps Draft → In Production → Packed → Shipped → Delivered; ship-to, shipping method, expected ship date, notes, received qty per item. Tracking: add as many tracking numbers as needed (+ Add tracking number), each with a carrier (UPS, FedEx, USPS, DHL, Other); the carrier is guessed from the number's format, and Track ↗ opens the carrier's tracking page. For Other, a tracking link can be pasted (https:// only). Manufacturers can click ↓ PDF on an order for a customer copy (their logo, color and font; no prices; tracking links; items and quantities; Order Confirmation before shipping, Shipping Confirmation after). The "Notes to customer" box is printed on that PDF; the regular Notes field is internal.
 
 JOBS: Track field installations linked to proposals. Assign technicians, set checklists, track progress. Technicians see their own jobs.
 

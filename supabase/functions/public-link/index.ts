@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { AwsClient } from 'https://esm.sh/aws4fetch@1.0.20'
+import { ensureOrderForWon, isManufacturerOrg } from '../_shared/wonOrder.ts'
 
 // Everything a logged-out visitor can do through a link: e-sign a proposal, see an RFQ,
 // review a shared drawing. Each action checks the link's token here, on the server, so the
@@ -132,6 +133,13 @@ async function signSubmit(req: Request, token: string, body: any) {
     proposal_id: proposal.id, org_id: proposal.org_id, type: 'note', source: 'system',
     title: `Proposal signed by ${name} · IP: ${ip}${pdfPath ? ' · Signed PDF stored' : ''}`,
   })
+  // Manufacturers: a signed (Won) quote becomes an order on the Orders page
+  try {
+    if (await isManufacturerOrg(db, proposal.org_id)) {
+      const res = await ensureOrderForWon(db, proposal.id)
+      if (res.error) console.error('won order:', res.error)
+    }
+  } catch (e) { console.error('won order error', e) }
   return json({ success: true, signed_at: now })
 }
 

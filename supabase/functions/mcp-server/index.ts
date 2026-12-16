@@ -1,4 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
+import { ensureOrderForWon, isManufacturerOrg } from "../_shared/wonOrder.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { normalizeLinkedIn, updateContact, listTags, tagRecord, tagNamesFor, clientIdsWithTag, proposalIdsWithTag, TAG_TOOL_SCHEMAS } from "../_shared/crm.ts"
 
@@ -745,7 +746,11 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       }
       if (!proposal) return { error: "No matching proposal found." }
       if (proposal.status === input.status) return { error: `Already marked ${input.status}.` }
-      if (input.status === "Won") {
+      if (input.status === "Won" && await isManufacturerOrg(supabase, orgId)) {
+        // Manufacturers: Won → an order on the Orders page, not a job
+        const res = await ensureOrderForWon(supabase, proposal.id)
+        if (res.error) console.error("won order:", res.error)
+      } else if (input.status === "Won") {
         const { data: existingJob } = await supabase.from("jobs").select("id").eq("proposal_id", proposal.id).maybeSingle()
         if (!existingJob) {
           const { data: orgData } = await supabase.from("organizations").select("job_counter").eq("id", orgId).single()
