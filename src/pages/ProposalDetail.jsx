@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { DEFAULT_MFR_SOW } from '../lib/defaultSow'
 import { savePdf, nativeDownload } from '../nativeDownload'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -911,7 +912,7 @@ export default function ProposalDetail({ isAdmin }) {
   useEffect(() => {
     if (orgType !== 'manufacturer' || !profile?.org_id) return
     supabase.from('organizations').select('default_scope_of_work').eq('id', profile.org_id).single()
-      .then(({ data, error }) => { if (!error) setStandardSow(data?.default_scope_of_work || '') })
+      .then(({ data, error }) => setStandardSow((!error && data?.default_scope_of_work) || DEFAULT_MFR_SOW))
   }, [orgType, profile?.org_id])
   const applyStandardSow = async () => {
     if (!standardSow) return

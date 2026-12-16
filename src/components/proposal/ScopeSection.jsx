@@ -227,9 +227,6 @@ export default function ScopeSection({
               ✏️ Write my SOW
             </button>
           )}
-          {canEdit && isMfr && !standardSow && (
-            <span className="text-fp-muted text-xs">Tip: an admin can set a standard SOW in Settings → Proposals.</span>
-          )}
         </div>
       )}
     </div>
