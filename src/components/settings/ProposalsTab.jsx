@@ -8,6 +8,7 @@ export default function ProposalsTab({
   defaultHideMaterialPrices, setDefaultHideMaterialPrices,
   defaultHideLaborBreakdown, setDefaultHideLaborBreakdown,
   defaultLumpSumLabor, setDefaultLumpSumLabor,
+  defaultCoverPage = null, setDefaultCoverPage,  // null = not available yet
   defaultTcFontSize = 9, setDefaultTcFontSize,
   isAdmin, msrpEnabled, onToggleMsrp,
   offersLabor = null, onToggleOffersLabor,  // manufacturers only (null = not shown)
@@ -145,6 +146,7 @@ export default function ProposalsTab({
                   { label: 'Hide Material Unit Prices', desc: 'Show item names and qty only — no unit price or line total', val: defaultHideMaterialPrices, set: setDefaultHideMaterialPrices },
                   { label: 'Hide Labor Breakdown', desc: 'Show Role, Qty, Total only — no hourly rate', val: defaultHideLaborBreakdown, set: setDefaultHideLaborBreakdown },
                   { label: 'Lump Sum Labor', desc: 'Collapse all labor into a single line with the combined total', val: defaultLumpSumLabor, set: setDefaultLumpSumLabor },
+                  ...(defaultCoverPage !== null ? [{ label: 'Cover Page', desc: 'Start the PDF with a cover page', val: defaultCoverPage, set: setDefaultCoverPage }] : []),
                 ].map(opt => (
                   <div key={opt.label} className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
                     <div>

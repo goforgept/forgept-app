@@ -207,6 +207,9 @@ export default function NewProposal() {
     }
 
     const taxRateVal = taxExempt ? 0 : (parseFloat(taxRate) || 0)
+    // Cover page default lives on the org; read it here (not in PROFILE_SELECT) so a missing column can't break login
+    const { data: coverDefault, error: coverErr } = await supabase.from('organizations').select('default_show_cover_page').eq('id', profile?.org_id).single()
+    const showCoverPage = !coverErr && !!coverDefault?.default_show_cover_page
 
 
     const { data: proposal, error } = await supabase.from('proposals').insert({
@@ -238,6 +241,7 @@ export default function NewProposal() {
       tc_font_size: profile?.organizations?.default_tc_font_size || 9,
       show_msrp: profile?.organizations?.feature_msrp || false,
       show_warranty: true,
+      ...(showCoverPage ? { show_cover_page: true } : {}),
       labor_items: [],
       proposal_value: parseFloat(dealAmount) || 0,
       total_customer_value: parseFloat(dealAmount) || 0,

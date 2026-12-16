@@ -101,6 +101,8 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
   const [defaultHideMaterialPrices, setDefaultHideMaterialPrices] = useState(false)
   const [defaultHideLaborBreakdown, setDefaultHideLaborBreakdown] = useState(false)
   const [defaultLumpSumLabor, setDefaultLumpSumLabor] = useState(false)
+  // null = column not there yet (toggle hidden); loaded/saved separately so it can't break the rest of Settings
+  const [defaultCoverPage, setDefaultCoverPage] = useState(null)
   const [defaultTcFontSize, setDefaultTcFontSize] = useState(9)
   const [warrantyTemplates, setWarrantyTemplates] = useState([])
   const [slaEnabled, setSlaEnabled] = useState(false)
@@ -311,6 +313,8 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
         setDefaultHideMaterialPrices(orgData?.default_hide_material_prices || false)
         setDefaultHideLaborBreakdown(orgData?.default_hide_labor_breakdown || false)
         setDefaultLumpSumLabor(orgData?.default_lump_sum_labor || false)
+        supabase.from('organizations').select('default_show_cover_page').eq('id', data.org_id).single()
+          .then(({ data: c, error: cErr }) => setDefaultCoverPage(cErr ? null : !!c?.default_show_cover_page))
         setDefaultTcFontSize(orgData?.default_tc_font_size || 9)
         // Migrate from old single warranty_text field if templates not yet set
         const existingTemplates = orgData?.warranty_templates
@@ -413,6 +417,10 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
           ship_to_zip:     form.ship_to_zip     || null,
         }).eq('id', orgId)
         if (orgErr) console.error('Org settings error:', orgErr.message)
+        if (defaultCoverPage !== null) {
+          const { error: coverErr } = await supabase.from('organizations').update({ default_show_cover_page: defaultCoverPage }).eq('id', orgId)
+          if (coverErr) console.error('Cover page default error:', coverErr.message)
+        }
       }
 
       refreshProfile()
@@ -679,6 +687,7 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
               defaultHideMaterialPrices={defaultHideMaterialPrices} setDefaultHideMaterialPrices={setDefaultHideMaterialPrices}
               defaultHideLaborBreakdown={defaultHideLaborBreakdown} setDefaultHideLaborBreakdown={setDefaultHideLaborBreakdown}
               defaultLumpSumLabor={defaultLumpSumLabor} setDefaultLumpSumLabor={setDefaultLumpSumLabor}
+              defaultCoverPage={defaultCoverPage} setDefaultCoverPage={setDefaultCoverPage}
               defaultTcFontSize={defaultTcFontSize} setDefaultTcFontSize={setDefaultTcFontSize}
               isAdmin={isAdmin} msrpEnabled={msrpEnabled}
               offersLabor={offersLabor}
