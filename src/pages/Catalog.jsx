@@ -314,8 +314,13 @@ export default function Catalog({ isAdmin, featureProposals = true, featureCRM =
                             {field === 'msrp' && isMfr && <div className="mt-1">{termSelect(editForm, setEditForm, true)}</div>}
                           </td>
                         ))}
-                        <td className="pr-2 py-1 text-center">
-                          <input type="checkbox" aria-label="Discountable" checked={editForm.discountable !== false} onChange={e => setEditForm(prev => ({ ...prev, discountable: e.target.checked }))} />
+                        <td className="pr-2 py-1">
+                          <select aria-label="Discountable" value={editForm.discountable !== false ? 'yes' : 'no'}
+                            onChange={e => setEditForm(prev => ({ ...prev, discountable: e.target.value === 'yes' }))}
+                            className="bg-fp-inset text-fp-text border border-fp-border rounded px-1 py-1 text-xs focus:outline-none focus:border-fp-brand">
+                            <option value="yes">Yes</option>
+                            <option value="no">MSRP only</option>
+                          </select>
                         </td>
                         <td className="py-1">
                           <div className="flex gap-2">

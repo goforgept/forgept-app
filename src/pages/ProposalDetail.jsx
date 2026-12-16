@@ -905,6 +905,29 @@ export default function ProposalDetail({ isAdmin }) {
     setProposal(prev => ({ ...prev, proposal_value: amount, subtotal_value: amount, total_customer_value: amount }))
   }
 
+  // Manufacturers: standard SOW from Settings instead of AI. Fetched separately (not in PROFILE_SELECT)
+  // so a missing column can never break login; integrators never query it.
+  const [standardSow, setStandardSow] = useState('')
+  useEffect(() => {
+    if (orgType !== 'manufacturer' || !profile?.org_id) return
+    supabase.from('organizations').select('default_scope_of_work').eq('id', profile.org_id).single()
+      .then(({ data, error }) => { if (!error) setStandardSow(data?.default_scope_of_work || '') })
+  }, [orgType, profile?.org_id])
+  const applyStandardSow = async () => {
+    if (!standardSow) return
+    if (proposal?.scope_of_work && !window.confirm('Replace the current Scope of Work with your standard SOW?')) return
+    const text = standardSow
+      .replace(/\{\{clientName\}\}/g, proposal?.client_name || proposal?.company || '')
+      .replace(/\{\{proposalName\}\}/g, proposal?.proposal_name || '')
+      .replace(/\{\{companyName\}\}/g, profile?.company_name || '')
+      .replace(/\{\{repName\}\}/g, proposal?.rep_name || profile?.full_name || '')
+    const { error } = await supabase.from('proposals').update({ scope_of_work: text }).eq('id', id)
+    if (error) { alert('Could not add the SOW: ' + error.message); return }
+    setProposal(prev => ({ ...prev, scope_of_work: text }))
+    setEditingSOW(false)
+    logActivity('Standard Scope of Work added')
+  }
+
   const saveSOW = async () => {
     await supabase.from('proposals').update({ scope_of_work: sowDraft }).eq('id', id)
     setProposal(prev => ({ ...prev, scope_of_work: sowDraft }))
@@ -4619,6 +4642,7 @@ const analyzeDrawing = async () => {
           setShowPhotosModal={setShowPhotosModal}
           canEdit={canEdit}
           emailOpenData={emailOpenData}
+          isMfr={orgType === 'manufacturer'} standardSow={standardSow} onUseStandardSow={applyStandardSow}
         />
 
         {orgType === 'manufacturer' && tiers.length > 0 && (

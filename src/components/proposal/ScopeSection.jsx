@@ -18,6 +18,7 @@ export default function ScopeSection({
   setShowPhotosModal,
   canEdit = true,
   emailOpenData,
+  isMfr = false, standardSow = '', onUseStandardSow,  // manufacturers: standard SOW instead of AI
 }) {
   const [dlOpen, setDlOpen] = useState(false)
   const dlRef = useRef(null)
@@ -169,7 +170,13 @@ export default function ScopeSection({
               📷 Photos{photos.length > 0 ? ` (${photos.length})` : ''}
             </button>
           )}
-          {canEdit && (
+          {canEdit && isMfr && standardSow && (
+            <button onClick={onUseStandardSow}
+              className="bg-fp-brand text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">
+              {proposal?.scope_of_work ? 'Reset to standard SOW' : 'Use standard SOW'}
+            </button>
+          )}
+          {canEdit && !isMfr && (
             <button onClick={generateSOW} disabled={generatingSOW}
               className="bg-fp-brand text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors disabled:opacity-50">
               {generatingSOW ? 'Generating...' : proposal?.scope_of_work ? 'Regenerate SOW' : 'Generate SOW'}
@@ -178,7 +185,7 @@ export default function ScopeSection({
         </div>
       </div>
 
-      {canEdit && (
+      {canEdit && !isMfr && (
         <div className="mb-4">
           <label className="text-fp-text text-sm font-semibold block mb-1">AI Notes (Optional)</label>
           <p className="text-fp-muted text-xs mb-2">Describe what you want the Scope of Work to include, how it should sound, or anything important.</p>
@@ -209,11 +216,19 @@ export default function ScopeSection({
       ) : (
         <div className="flex items-center gap-3">
           <p className="text-fp-muted text-sm">No Scope of Work yet.</p>
+          {canEdit && isMfr && standardSow && (
+            <button onClick={onUseStandardSow} className="text-[#C8622A] hover:text-fp-text text-sm font-medium transition-colors">
+              Use standard SOW
+            </button>
+          )}
           {canEdit && (
             <button onClick={() => { setSowDraft(''); setEditingSOW(true) }}
               className="text-[#C8622A] hover:text-fp-text text-sm font-medium transition-colors">
               ✏️ Write my SOW
             </button>
+          )}
+          {canEdit && isMfr && !standardSow && (
+            <span className="text-fp-muted text-xs">Tip: an admin can set a standard SOW in Settings → Proposals.</span>
           )}
         </div>
       )}

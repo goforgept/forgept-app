@@ -1,4 +1,5 @@
 import RichTextEditor from '../proposal/RichTextEditor'
+import StandardSowCard from './StandardSowCard'
 
 export default function ProposalsTab({
   form, setForm, inputClass,
@@ -81,6 +82,9 @@ export default function ProposalsTab({
           readOnly={readOnly}
         />
       </div>
+
+      {/* Standard SOW (manufacturers only — renders nothing for integrators) */}
+      <StandardSowCard readOnly={readOnly || !isAdmin} />
 
       {/* Warranty Templates */}
       <div className="bg-fp-card rounded-xl p-6">
