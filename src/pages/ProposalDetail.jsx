@@ -24,6 +24,7 @@ import ContractStartDateModal from '../components/proposal/ContractStartDateModa
 import RenewalDateModal from '../components/proposal/RenewalDateModal'
 import MoveLineModal from '../components/proposal/MoveLineModal'
 import AIBOMModal from '../components/proposal/AIBOMModal'
+import ProductWizardModal from '../components/proposal/ProductWizardModal'
 import DealSummaryModal from '../components/proposal/DealSummaryModal'
 import PhotosModal from '../components/proposal/PhotosModal'
 import ConvertToOrderModal from '../components/proposal/ConvertToOrderModal'
@@ -130,6 +131,7 @@ export default function ProposalDetail({ isAdmin }) {
   const [rfqItems, setRfqItems] = useState([])
   const [sendingRFQs, setSendingRFQs] = useState(false)
   const [showAIBOMModal, setShowAIBOMModal] = useState(false)
+  const [showProductWizard, setShowProductWizard] = useState(false)
   const [aiBOMPrompt, setAIBOMPrompt] = useState('')
   const [generatingBOM, setGeneratingBOM] = useState(false)
   const [aiBOMPreview, setAIBOMPreview] = useState([])
@@ -1381,6 +1383,25 @@ export default function ProposalDetail({ isAdmin }) {
     setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))
     setEditingBOM(true)
     alert(`${count} item${count === 1 ? '' : 's'} repriced at ${tier ? tier.name : 'MSRP'}${dealRegPoints ? ` + ${dealRegPoints} pts registered deal` : ''}. Review the prices, then Save.`)
+  }
+
+  // Product Wizard (manufacturers): lines go into the BOM editor like "Add from Catalog"; the run is recorded
+  const addFromProductWizard = async (newLines, run) => {
+    setShowProductWizard(false)
+    if (activeTier && !partnerPricing.pricing_tier_id) savePartnerPricing({ pricing_tier_id: activeTier.id })
+    if (!editingBOM) {
+      setEditLines([...lineItems.map(l => ({ ...l })), ...newLines])
+      setEditSections(sections.map(s => ({ ...s, labor_items: s.labor_items || [] })))
+      setEditingBOM(true)
+    } else {
+      setEditLines(prev => [...prev, ...newLines])
+    }
+    const { error } = await supabase.from('wizard_runs').insert({
+      org_id: proposal.org_id, version_id: run.version_id, proposal_id: id,
+      answers: run.answers, result: run.result, overrides: run.overrides,
+    })
+    if (error) console.error('Could not record wizard run:', error.message)
+    logActivity(`Product Wizard added ${newLines.length} item${newLines.length === 1 ? '' : 's'} — review and Save the BOM`)
   }
 
   const addFromCatalog = (item) => {
@@ -4671,6 +4692,7 @@ const analyzeDrawing = async () => {
           onOpenOrderModal={() => setShowOrderModal(true)}
           onOpenPOModal={() => setShowPOModal(true)}
           onOpenAIBOMModal={() => setShowAIBOMModal(true)}
+          onOpenProductWizard={orgType === 'manufacturer' ? () => setShowProductWizard(true) : null}
           onOpenDrawingModal={() => { setShowDrawingModal(true); setDrawingInstructions(proposal?.industry === 'Security' ? 'Focus on cameras, access control readers, door contacts, and NVR/DVR equipment.' : proposal?.industry === 'Audio/Visual' ? 'Focus on displays, speakers, amplifiers, source equipment, and cable runs.' : '') }}
           onOpenSpecModal={() => { setShowSpecModal(true); setSpecSummary(proposal?.spec_summary || null) }}
           onOpenSaveTemplateModal={() => { setTemplateName(proposal?.proposal_name || ''); setShowSaveTemplateModal(true) }}
@@ -4805,6 +4827,10 @@ const analyzeDrawing = async () => {
       {showDeleteModal && <DeleteProposalModal proposal={proposal} deleteConfirmText={deleteConfirmText} setDeleteConfirmText={setDeleteConfirmText} deletingProposal={deletingProposal} onDelete={deleteProposal} onClose={() => setShowDeleteModal(false)} />}
       {showDuplicateModal && <DuplicateProposalModal proposal={proposal} orgId={profile?.org_id} duplicating={duplicating} onDuplicate={duplicateProposal} onClose={() => setShowDuplicateModal(false)} />}
 
+      {showProductWizard && orgType === 'manufacturer' && (
+        <ProductWizardModal orgId={proposal?.org_id} proposalId={id} tier={activeTier} extraPoints={dealRegPoints}
+          manufacturerName={profile?.company_name || ''} onAdd={addFromProductWizard} onClose={() => setShowProductWizard(false)} />
+      )}
       {showAIBOMModal && <AIBOMModal aiBOMPrompt={aiBOMPrompt} setAIBOMPrompt={setAIBOMPrompt} generatingBOM={generatingBOM} aiBOMPreview={aiBOMPreview} setAIBOMPreview={setAIBOMPreview} onGenerate={generateAIBOM} onApply={applyAIBOM} onClose={() => { setShowAIBOMModal(false); setAIBOMPreview([]); setAIBOMPrompt('') }} />}
       {showDealSummaryModal && <DealSummaryModal isManufacturer={orgType === 'manufacturer'} dealSummary={dealSummary} setDealSummary={setDealSummary} generatingDealSummary={generatingDealSummary} onGenerate={generateDealSummary} onClose={() => { setShowDealSummaryModal(false); setDealSummary(null) }} />}
 

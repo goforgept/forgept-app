@@ -19,6 +19,7 @@ import AiAgentTab from '../components/settings/AiAgentTab'
 import RegionsTab from '../components/settings/RegionsTab'
 import TagsTab from '../components/settings/TagsTab'
 import GoalsTab from '../components/settings/GoalsTab'
+import ProductWizardsTab from '../components/settings/ProductWizardsTab'
 import GlobalProductsImport from '../components/GlobalProductsImport'
 
 export default function Settings({ isAdmin, featureProposals = true, featureCRM = false, featurePurchaseOrders = true, featureInvoices = true, featureSla = false, featureMonitoring = false, featureDesignerOnly = false, featureApi = false, role, isSalesManager, isPM, isTechnician, isDevTeam = false }) {
@@ -595,6 +596,8 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
         { key: 'sla',          label: 'SLA & Contracts' },
         { key: 'data',         label: 'Data & Import' },
         { key: 'billing',      label: 'Billing' },
+        // Manufacturers: questionnaire → BOM wizards (reps run them from a proposal)
+        ...(profile?.organizations?.org_type === 'manufacturer' ? [{ key: 'wizards', label: 'Product Wizards' }] : []),
       ]
     }] : []),
     ...(isAdmin ? [{ items: [{ key: 'designer', label: 'Designer' }, { key: 'tags', label: 'Tags' }, { key: 'regions', label: 'Regions' }, { key: 'api', label: 'API' }] }] : []),
@@ -757,6 +760,7 @@ export default function Settings({ isAdmin, featureProposals = true, featureCRM 
           )}
 
           {activeTab === 'designer' && isAdmin && <DesignerTab />}
+          {activeTab === 'wizards' && isAdmin && profile?.organizations?.org_type === 'manufacturer' && <ProductWizardsTab />}
 
           {activeTab === 'tags' && isAdmin && <TagsTab />}
           {activeTab === 'regions' && isAdmin && <RegionsTab regionsEnabled={regionsEnabled} setRegionsEnabled={setRegionsEnabled} />}

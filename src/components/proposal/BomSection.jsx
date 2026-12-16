@@ -51,6 +51,7 @@ export default function BomSection({
   onOpenOrderModal,
   onOpenPOModal,
   onOpenAIBOMModal,
+  onOpenProductWizard,
   onOpenDrawingModal,
   onOpenSpecModal,
   onOpenSaveTemplateModal,
@@ -324,8 +325,16 @@ export default function BomSection({
               Edit BOM
             </button>
 
+            {/* Manufacturers build BOMs with their Product Wizard instead of AI BOM */}
+            {isMfr && onOpenProductWizard && (
+              <button onClick={() => { onOpenProductWizard(); setAiOpen(false); setMoreOpen(false) }}
+                className="bg-fp-brand text-white px-3 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">
+                🧭 Product Wizard
+              </button>
+            )}
+
             {/* AI Tools dropdown — only shown when at least one AI feature is enabled */}
-            {(features.aiBom || features.drawingReader || features.specReader) && (
+            {((features.aiBom && !isMfr) || features.drawingReader || features.specReader) && (
               <div className="relative" ref={aiRef}>
                 <button
                   onClick={() => { setAiOpen(o => !o); setMoreOpen(false) }}
@@ -335,7 +344,7 @@ export default function BomSection({
                 </button>
                 {aiOpen && (
                   <div className="absolute right-0 top-full mt-1 z-50 bg-fp-card border border-fp-border rounded-xl shadow-2xl min-w-[170px] py-1 overflow-hidden">
-                    {features.aiBom && (
+                    {features.aiBom && !isMfr && (
                       <button onClick={() => { setAiOpen(false); onOpenAIBOMModal() }}
                         className="w-full text-left px-4 py-2.5 text-sm text-fp-text hover:bg-fp-inset transition-colors">
                         ✨ AI Build BOM
