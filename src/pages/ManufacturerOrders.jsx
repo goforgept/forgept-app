@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { useProfile } from '../context/ProfileContext'
-import { CARRIERS, guessCarrier, trackingUrl, normalizeTracking, readTracking, newTrackingId, trackingForItem, trackingLabel } from '../lib/tracking'
+import { CARRIERS, SHIP_METHODS, guessCarrier, trackingUrl, normalizeTracking, readTracking, newTrackingId, trackingForItem, trackingLabel } from '../lib/tracking'
 import { parseSpecUrl, fetchSpecSheetMap } from '../lib/specSheet'
 import { savePdf } from '../nativeDownload'
 
@@ -255,12 +255,15 @@ export default function ManufacturerOrders({ isAdmin, featureProposals = true, f
                             className={inputClass + ' w-full'} />
                         </div>
                         <div>
-                          <label className="text-fp-muted text-xs mb-1 block">Shipping Method</label>
+                          <label className="text-fp-muted text-xs mb-1 block"
+                            title={isMfr ? 'What the customer asked for. How each item actually shipped is in Tracking below.' : undefined}>
+                            {isMfr ? 'Requested Shipping' : 'Shipping Method'}
+                          </label>
                           <select defaultValue={order.shipping_method || ''}
                             onBlur={e => updateOrderField(order.id, 'shipping_method', e.target.value)}
                             className={inputClass + ' w-full'}>
                             <option value="">— Select —</option>
-                            {['Will Call', 'UPS Ground', 'FedEx Ground', 'FedEx Express', 'Freight', 'LTL', 'Company Truck'].map(m => (
+                            {SHIP_METHODS.map(m => (
                               <option key={m} value={m}>{m}</option>
                             ))}
                           </select>

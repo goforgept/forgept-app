@@ -11,7 +11,7 @@ export async function ensureOrderForWon(proposalId) {
   if (existing?.length) return { order: existing[0], created: false }
 
   const { data: proposal, error: pErr } = await supabase.from('proposals')
-    .select('id, org_id, client_id, location_id, company').eq('id', proposalId).single()
+    .select('*').eq('id', proposalId).single()   // '*' so shipping_method comes along if that column exists
   if (pErr || !proposal) return { error: pErr?.message || 'Proposal not found' }
 
   const { data: lines } = await supabase.from('bom_line_items')
@@ -40,6 +40,7 @@ export async function ensureOrderForWon(proposalId) {
   const { data: order, error } = await supabase.from('manufacturer_orders').insert({
     org_id: proposal.org_id, proposal_id: proposalId, order_number: orderNumber, vendor_name: proposal.company || '',
     status: 'Draft', ship_to_address: shipTo || null,
+    ...(proposal.shipping_method ? { shipping_method: proposal.shipping_method } : {}),
     total_cost: items.reduce((s, l) => s + (Number(l.customer_price_total) || 0), 0),
   }).select('id, order_number').single()
   if (error) return { error: error.message }

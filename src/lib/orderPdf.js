@@ -73,12 +73,14 @@ export async function buildOrderPdf({ order, proposal, brand, specMap }) {
   const hR = value([order.ship_to_address], right, y + 5, colW)
   y += 5 + Math.max(hL, hR) + 5
 
+  // Once there are tracking numbers they show how it actually shipped, so the requested method is left off
+  const tracking = readTracking(order)
   const details = [
     ['Order date', fmtDate(order.created_at)],
     ['Project', proposal?.proposal_name],
     ['Quote #', proposal?.quote_number],
     ['Status', order.status],
-    ['Shipping method', order.shipping_method],
+    ['Requested shipping', tracking.length ? null : order.shipping_method],
     [shipped ? 'Ship date' : 'Expected ship date', fmtDate(shipped ? (order.actual_ship_date || order.expected_ship_date) : order.expected_ship_date)],
   ].filter(([, v]) => v)
   details.forEach(([k, v], i) => {
@@ -89,7 +91,6 @@ export async function buildOrderPdf({ order, proposal, brand, specMap }) {
   y += Math.ceil(details.length / 2) * 10 + 4
 
   // Tracking
-  const tracking = readTracking(order)
   if (tracking.length) {
     doc.setDrawColor(220, 220, 220); doc.line(14, y, pageWidth - 14, y); y += 7
     label('Tracking', left, y); y += 5

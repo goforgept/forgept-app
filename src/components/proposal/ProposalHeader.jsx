@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useTags, TagEditor } from '../tags/tags'
 
 import { stageOf, closeDateStatus } from '../../lib/pipeline'
+import { SHIP_METHODS } from '../../lib/tracking'
 
 function Cell({ label, children, className = '' }) {
   return (
@@ -22,6 +23,7 @@ export default function ProposalHeader({
   quoteNumberError, setQuoteNumberError,
   saveQuoteNumber, setEditingQuoteNumber,
   saveContractNumber, setEditingContractNumber,
+  requestedShipping, updateRequestedShipping,
   updateCloseDate, updateQuoteExpiry, updateSentAt, updateTaxExempt, updateTaxRate, updateIndustry,
   onSaveDealAmount,
   setShowDealSummaryModal, setDealSummary,
@@ -407,6 +409,22 @@ export default function ProposalHeader({
             <span className="text-fp-text text-sm font-medium">{proposal?.quote_expires_at || '—'}</span>
           )}
         </Cell>
+
+        {/* Manufacturers: how the customer wants it shipped; carries over to the order when Won */}
+        {requestedShipping !== null && requestedShipping !== undefined && updateRequestedShipping && (
+          <Cell label="Requested Shipping" className="min-w-[130px]">
+            {canEdit ? (
+              <select value={requestedShipping} onChange={e => updateRequestedShipping(e.target.value)}
+                className="bg-transparent text-fp-text text-sm font-medium focus:outline-none w-full cursor-pointer">
+                <option value="">—</option>
+                {SHIP_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                {requestedShipping && !SHIP_METHODS.includes(requestedShipping) && <option value={requestedShipping}>{requestedShipping}</option>}
+              </select>
+            ) : (
+              <span className="text-fp-text text-sm font-medium">{requestedShipping || '—'}</span>
+            )}
+          </Cell>
+        )}
 
 
         <Cell label="Industry" className="min-w-[110px]">

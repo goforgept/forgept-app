@@ -5,6 +5,9 @@ import { parseSpecUrl, safeSpecUrl } from './specSheet'
 
 export const CARRIERS = ['UPS', 'FedEx', 'USPS', 'DHL', 'Other']
 
+/** How the customer wants it shipped (proposal → order). Actual carriers live in the tracking list. */
+export const SHIP_METHODS = ['Will Call', 'UPS Ground', 'FedEx Ground', 'FedEx Express', 'Freight', 'LTL', 'Company Truck']
+
 const TRACK_URL = {
   UPS:   (n) => `https://www.ups.com/track?tracknum=${n}`,
   FedEx: (n) => `https://www.fedex.com/fedextrack/?trknbr=${n}`,

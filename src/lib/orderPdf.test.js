@@ -23,5 +23,12 @@ describe('buildOrderPdf', () => {
     expect(out).not.toContain('javascript:')
     expect(out).not.toMatch(/4,?321\.87/)   // no prices
     expect(out).not.toMatch(/8,?765\.43/)
+    expect(out).not.toContain('UPS Ground')     // tracking shows how it shipped; requested method left off
+  })
+  it('shows requested shipping before anything ships', async () => {
+    const doc = await buildOrderPdf({ order: { order_number: 'ORD-13', status: 'Draft', shipping_method: 'Freight', manufacturer_order_items: [] }, proposal: null, brand: { companyName: 'MyCo' } })
+    const out = doc.output()
+    expect(out).toContain('REQUESTED SHIPPING')
+    expect(out).toContain('(Freight)')
   })
 })

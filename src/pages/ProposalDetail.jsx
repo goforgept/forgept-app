@@ -124,6 +124,7 @@ export default function ProposalDetail({ isAdmin }) {
   // Manufacturer partner pricing: the org's tiers, this proposal's tier + registered deal, and the client's current tier
   const [tiers, setTiers] = useState([])
   const [partnerPricing, setPartnerPricing] = useState({ pricing_tier_id: null, deal_reg_number: '', deal_reg_points: '' })
+  const [requestedShipping, setRequestedShipping] = useState(null)
   const [clientTierId, setClientTierId] = useState(null)
   // Manufacturers can switch labor off in Settings: labor is then hidden and never added
   const [offersLabor, setOffersLabor] = useState(true)
@@ -270,7 +271,16 @@ export default function ProposalDetail({ isAdmin }) {
       .then(({ data, error }) => { if (!error && data) setOffersLabor(data.offers_labor !== false) })
     supabase.from('proposals').select('pricing_tier_id, deal_reg_number, deal_reg_points').eq('id', id).maybeSingle()
       .then(({ data, error }) => { if (!error && data) setPartnerPricing({ pricing_tier_id: data.pricing_tier_id, deal_reg_number: data.deal_reg_number || '', deal_reg_points: data.deal_reg_points ?? '' }) })
+    // Requested shipping (null until the column exists → field stays hidden)
+    supabase.from('proposals').select('shipping_method').eq('id', id).maybeSingle()
+      .then(({ data, error }) => { if (!error && data) setRequestedShipping(data.shipping_method || '') })
   }, [orgType, profile?.org_id, id])
+  const updateRequestedShipping = async (value) => {
+    const { error } = await supabase.from('proposals').update({ shipping_method: value || null }).eq('id', id)
+    if (error) { alert('Could not save requested shipping: ' + error.message); return }
+    setRequestedShipping(value || '')
+    logActivity(value ? `Requested shipping set to ${value}` : 'Requested shipping cleared')
+  }
   useEffect(() => {
     if (orgType !== 'manufacturer' || !proposal?.client_id) { setClientTierId(null); return }
     supabase.from('clients').select('pricing_tier_id').eq('id', proposal.client_id).maybeSingle()
@@ -3341,7 +3351,8 @@ export default function ProposalDetail({ isAdmin }) {
       const totalValue = lineItems.reduce((sum, l) => sum + (l.customer_price_total || 0), 0)
       const { data: order, error } = await supabase.from('manufacturer_orders').insert({
         org_id: profile.org_id, proposal_id: id, order_number: finalOrderNumber, vendor_name: proposal?.company || '',
-        status: 'Draft', expected_ship_date: orderExpectedShip || null, ship_to_address: clientAddress || null, total_cost: totalValue
+        status: 'Draft', expected_ship_date: orderExpectedShip || null, ship_to_address: clientAddress || null, total_cost: totalValue,
+        ...(requestedShipping ? { shipping_method: requestedShipping } : {}),
       }).select().single()
       if (error) throw error
       await supabase.from('manufacturer_order_items').insert(
@@ -4616,6 +4627,7 @@ const analyzeDrawing = async () => {
           editingContractNumber={editingContractNumber} contractNumberDraft={contractNumberDraft}
           setContractNumberDraft={setContractNumberDraft} saveContractNumber={saveContractNumber}
           setEditingContractNumber={setEditingContractNumber}
+          requestedShipping={orgType === 'manufacturer' ? requestedShipping : null} updateRequestedShipping={orgType === 'manufacturer' ? updateRequestedShipping : null}
           updateCloseDate={updateCloseDate} updateQuoteExpiry={updateQuoteExpiry} updateSentAt={updateSentAt} updateTaxExempt={updateTaxExempt} updateTaxRate={updateTaxRate} updateIndustry={updateIndustry}
           onSaveDealAmount={saveDealAmount}
           setShowDealSummaryModal={setShowDealSummaryModal} setDealSummary={setDealSummary}
