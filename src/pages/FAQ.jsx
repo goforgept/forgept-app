@@ -84,7 +84,7 @@ const faqs = [
   {
     category: 'Jobs',
     items: [
-      { q: 'Can I edit a Tech Log entry?', a: 'Yes. Click Edit on the log in the Tech Log to change the date, hours, work summary, issues or materials note. Techs can edit their own logs; admins and project managers can edit anyone\'s. The job or ticket a log belongs to, and materials counted against the job\'s parts list, stay as logged. Editing a service ticket log changes the time log only, not the ticket\'s billing.' },
+      { q: 'Can I edit a Tech Log entry?', a: 'Yes. Click Edit on the log in the Tech Log to change the date, hours, work summary, issues or materials. On job logs you can change each material\'s quantity, remove items, or add items from the job\'s parts list; the job\'s material totals update to match. Techs can edit their own logs; admins and project managers can edit anyone\'s. The job or ticket a log belongs to stays as logged. Editing a service ticket log doesn\'t change the ticket\'s billing or inventory pulls.' },
       { q: 'What is a Job in ForgePt.?', a: 'A Job represents a field installation or service project linked to a proposal or client. Jobs have a job number, progress checklist, assigned technicians, and status tracking from Scheduled through to Complete.' },
       { q: 'How do I create a Job?', a: 'Go to the Jobs page and click New Job. Select the client and proposal it relates to, set a scheduled date, assign technicians, and add checklist items for the work to be completed.' },
       { q: 'How does Job progress tracking work?', a: 'Each job has a list of checklist items (tasks to complete on site). As items are marked done, the job progress bar updates in real time. When all items are checked, the job is considered complete.' },

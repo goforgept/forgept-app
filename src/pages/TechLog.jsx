@@ -1361,31 +1361,65 @@ export default function TechLog({ isAdmin, featureProposals = true, featureCRM =
   )
 }
 
-// Edit an existing log: date, hours, summary, issues, and plain-text materials.
-// Job/ticket and per-item job materials stay as logged (they feed job material totals).
+// Edit an existing log: date, hours, summary, issues and materials.
+// Job logs keep materials as a list against the job's parts list (qty per item); ticket logs use a text note.
+// Job materials don't move inventory, so editing them only changes the job's material totals.
 function EditLogModal({ log, inputClass, onSave, onClose }) {
   const isTicketLog = !!log.service_ticket_id
-  const materialsIsList = (() => { try { return Array.isArray(JSON.parse(log.materials_used)) } catch { return false } })()
+  const parsedList = (() => { try { const v = JSON.parse(log.materials_used); return Array.isArray(v) ? v : null } catch { return null } })()
   const [f, setF] = useState({
     log_date: log.log_date || '',
     hours_worked: log.hours_worked ?? '',
     work_summary: log.work_summary || '',
     issues: log.issues || '',
-    materials_used: materialsIsList ? '' : (log.materials_used || ''),
+    materials_used: parsedList ? '' : (log.materials_used || ''),
   })
+  const [items, setItems] = useState(() => (parsedList || []).map(i => ({ ...i, qty: String(i.qty ?? '') })))
+  const [jobBom, setJobBom] = useState([])
+  const [addId, setAddId] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+
+  // The job's parts list, so items can be added
+  useEffect(() => {
+    if (isTicketLog || !log.job_id) return
+    let cancelled = false
+    ;(async () => {
+      const { data: job } = await supabase.from('jobs').select('proposal_id').eq('id', log.job_id).maybeSingle()
+      if (!job?.proposal_id) return
+      const { data } = await supabase.from('bom_line_items').select('id, item_name, quantity, unit')
+        .eq('proposal_id', job.proposal_id).order('item_name')
+      if (!cancelled) setJobBom(data || [])
+    })()
+    return () => { cancelled = true }
+  }, [isTicketLog, log.job_id])
+
+  // Job logs use the item list when the log already has one or the job has a parts list
+  const useList = !isTicketLog && (!!parsedList || jobBom.length > 0)
+  const addable = jobBom.filter(b => !items.some(i => i.id === b.id))
+  const addItem = () => {
+    const b = jobBom.find(x => x.id === addId)
+    if (!b) return
+    setItems(prev => [...prev, { id: b.id, name: b.item_name, qty: '1', unit: b.unit, planned: b.quantity }])
+    setAddId('')
+  }
+
   const hours = parseFloat(f.hours_worked)
-  const valid = f.log_date && f.work_summary.trim() && !(f.hours_worked !== '' && (isNaN(hours) || hours < 0 || hours > 24))
+  const badQty = items.some(i => i.qty !== '' && (isNaN(parseFloat(i.qty)) || parseFloat(i.qty) < 0))
+  const valid = f.log_date && f.work_summary.trim() && !badQty && !(f.hours_worked !== '' && (isNaN(hours) || hours < 0 || hours > 24))
 
   const save = async () => {
     setSaving(true); setError('')
+    const kept = items.filter(i => parseFloat(i.qty) > 0).map(i => ({ ...i, qty: parseFloat(i.qty) }))
+    const materials_used = useList
+      ? (kept.length ? JSON.stringify(kept) : null)
+      : (f.materials_used.trim() || null)
     const err = await onSave(log.id, {
       log_date: f.log_date,
       hours_worked: isNaN(hours) ? 0 : hours,
       work_summary: f.work_summary.trim(),
       issues: f.issues.trim() || null,
-      ...(materialsIsList ? {} : { materials_used: f.materials_used.trim() || null }),
+      materials_used,
     })
     setSaving(false)
     if (err) setError(err)
@@ -1414,7 +1448,37 @@ function EditLogModal({ log, inputClass, onSave, onClose }) {
           <label htmlFor="edit-log-summary" className="text-fp-muted text-xs mb-1 block">Work Summary <span className="text-[#C8622A]">*</span></label>
           <textarea id="edit-log-summary" rows={4} value={f.work_summary} onChange={e => setF(p => ({ ...p, work_summary: e.target.value }))} className={inputClass + ' resize-none'} />
         </div>
-        {!materialsIsList && (
+        {useList ? (
+          <div>
+            <p className="text-fp-muted text-xs mb-1">Materials Used</p>
+            <div className="space-y-1.5">
+              {items.length === 0 && <p className="text-fp-muted text-xs">No materials on this log.</p>}
+              {items.map((i, idx) => (
+                <div key={`${i.id}-${idx}`} className="flex items-center gap-2">
+                  <span className="text-fp-text text-sm flex-1 min-w-0 truncate" title={i.name}>
+                    {i.name}{i.source === 'co' && i.co_name ? <span className="text-fp-muted text-xs"> · {i.co_name}</span> : null}
+                  </span>
+                  <input type="number" min="0" step="any" aria-label={`Quantity of ${i.name}`} value={i.qty}
+                    onChange={e => setItems(prev => prev.map((x, k) => k === idx ? { ...x, qty: e.target.value } : x))}
+                    className="w-20 bg-fp-inset text-fp-text border border-fp-border rounded-lg px-2 py-1 text-sm text-right focus:outline-none focus:border-fp-brand" />
+                  <span className="text-fp-muted text-xs w-8">{i.unit || ''}</span>
+                  <button type="button" onClick={() => setItems(prev => prev.filter((_, k) => k !== idx))}
+                    aria-label={`Remove ${i.name}`} className="text-fp-muted hover:text-red-400 text-xs">✕</button>
+                </div>
+              ))}
+            </div>
+            {addable.length > 0 && (
+              <div className="flex gap-2 mt-2">
+                <select aria-label="Add a material from the job's parts list" value={addId} onChange={e => setAddId(e.target.value)} className={inputClass}>
+                  <option value="">+ Add from the job's parts list…</option>
+                  {addable.map(b => <option key={b.id} value={b.id}>{b.item_name}</option>)}
+                </select>
+                <button type="button" onClick={addItem} disabled={!addId}
+                  className="bg-fp-inset text-fp-text px-3 rounded-lg text-sm hover:bg-fp-hover disabled:opacity-50">Add</button>
+              </div>
+            )}
+          </div>
+        ) : (
           <div>
             <label htmlFor="edit-log-materials" className="text-fp-muted text-xs mb-1 block">Materials Used</label>
             <input id="edit-log-materials" type="text" value={f.materials_used} onChange={e => setF(p => ({ ...p, materials_used: e.target.value }))} className={inputClass} />
@@ -1426,8 +1490,7 @@ function EditLogModal({ log, inputClass, onSave, onClose }) {
             <textarea id="edit-log-issues" rows={2} value={f.issues} onChange={e => setF(p => ({ ...p, issues: e.target.value }))} className={inputClass + ' resize-none'} />
           </div>
         )}
-        {materialsIsList && <p className="text-fp-muted text-xs">Materials counted against the job's parts list stay as logged.</p>}
-        {isTicketLog && <p className="text-fp-muted text-xs">This changes the time log only. Billing on the service ticket isn't changed.</p>}
+        {isTicketLog && <p className="text-fp-muted text-xs">This changes the log only. Billing and inventory pulls on the service ticket aren't changed.</p>}
         {error && <p className="text-red-400 text-xs">{error}</p>}
         <div className="flex gap-3 pt-1">
           <button onClick={onClose} className="flex-1 py-2 text-fp-muted hover:text-fp-text text-sm transition-colors">Cancel</button>
