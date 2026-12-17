@@ -18,6 +18,7 @@ const faqs = [
   {
     category: 'Proposals',
     items: [
+      { q: 'If I hide unit prices, does the proposal still show a total?', a: 'Yes. Hide Material Unit Prices and Hide Labor Breakdown only hide the per-item and per-role prices. The proposal PDF, Word download and signing page always show the totals and Grand Total (including tax and shipping). The only copy with no pricing at all is the Installer Copy.' },
       { q: 'How do I generate a Scope of Work?', a: 'Open a proposal and click the Generate SOW button. ForgePt. will use your BOM line items to automatically write a professional scope of work. You can regenerate it anytime after editing the BOM.' },
       { q: 'Can I write my own Scope of Work instead of using AI?', a: 'Yes — if no SOW has been generated yet, click the "Write my SOW" link in the Scope of Work section to open a text editor and write it yourself. If a SOW already exists, click anywhere in the text to edit it directly. Either way, your text goes into the same field and appears on the PDF.' },
       { q: 'Can I edit the Scope of Work after it is generated?', a: 'Yes — click into the Scope of Work text on the proposal detail page to edit it directly. Changes are saved automatically.' },
@@ -83,6 +84,7 @@ const faqs = [
   {
     category: 'Jobs',
     items: [
+      { q: 'Can I edit a Tech Log entry?', a: 'Yes. Click Edit on the log in the Tech Log to change the date, hours, work summary, issues or materials note. Techs can edit their own logs; admins and project managers can edit anyone\'s. The job or ticket a log belongs to, and materials counted against the job\'s parts list, stay as logged. Editing a service ticket log changes the time log only, not the ticket\'s billing.' },
       { q: 'What is a Job in ForgePt.?', a: 'A Job represents a field installation or service project linked to a proposal or client. Jobs have a job number, progress checklist, assigned technicians, and status tracking from Scheduled through to Complete.' },
       { q: 'How do I create a Job?', a: 'Go to the Jobs page and click New Job. Select the client and proposal it relates to, set a scheduled date, assign technicians, and add checklist items for the work to be completed.' },
       { q: 'How does Job progress tracking work?', a: 'Each job has a list of checklist items (tasks to complete on site). As items are marked done, the job progress bar updates in real time. When all items are checked, the job is considered complete.' },

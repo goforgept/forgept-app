@@ -2162,8 +2162,8 @@ export default function ProposalDetail({ isAdmin }) {
       )
     }
 
-    // Unified summary — hidden in installer/lump-sum mode
-    if (!isLumpSum) {
+    // Unified summary — always shown to customers (hidden unit prices still get totals); only the Installer Copy has no pricing
+    if (!forceHidePricing) {
       const docxAllLaborTotal = docxAllLaborForLumpSum
       const docxGrandTotal = docxMatTotal + docxAllLaborTotal + docxTaxAmt + docxTotalShipping
       children.push(
@@ -4333,8 +4333,8 @@ const analyzeDrawing = async () => {
       yPos = sections.length > 0 ? yPos + 4 : (doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : yPos + 10)
     }
 
-    // Grand total summary — hidden in installer/lump-sum mode and when there are no items
-    if (!isLumpSum && (lineItems.length > 0 || allLaborTotal > 0)) {
+    // Grand total summary — always on customer copies (hidden unit prices still get totals); only the Installer Copy has no pricing
+    if (!forceHidePricing && (lineItems.length > 0 || allLaborTotal > 0)) {
       const pageHeight = doc.internal.pageSize.getHeight()
       const shippingLines = [...sections.filter(s => parseFloat(s.shipping_fee) > 0).map(s => ({ label: s.shipping_description || `Shipping — ${s.name}`, amt: parseFloat(s.shipping_fee) })), ...(pdfShippingFee > 0 ? [{ label: p?.shipping_description || 'Shipping & Handling', amt: pdfShippingFee }] : [])]
       const summaryHeight = 16 + (allLaborTotal > 0 ? 7 : 0) + (pdfTaxRate > 0 ? 7 : 0) + shippingLines.length * 7 + 12

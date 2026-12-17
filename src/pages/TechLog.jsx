@@ -20,6 +20,7 @@ export default function TechLog({ isAdmin, featureProposals = true, featureCRM =
   const [filterType, setFilterType] = useState('all')
   const [search, setSearch] = useState('')
   const [showForm, setShowForm] = useState(false)
+  const [editingLog, setEditingLog] = useState(null)
   const [form, setForm] = useState({
     job_id: '',
     log_date: new Date().toISOString().split('T')[0],
@@ -441,6 +442,19 @@ export default function TechLog({ isAdmin, featureProposals = true, featureCRM =
     setSaving(false)
   }
 
+  // Techs edit their own logs; admins and project managers can edit anyone's
+  const canEditLog = (log) => log.user_id === profile?.id || isAdmin || isPM
+
+  const saveLogEdit = async (logId, changes) => {
+    const { data, error } = await supabase.from('tech_daily_logs').update(changes).eq('id', logId)
+      .select('*, jobs(name, job_number, clients(company)), profiles(full_name), service_tickets(id, ticket_number, title, clients(company))')
+    if (error) return error.message
+    if (!data?.length) return "You don't have permission to edit this log."
+    setLogs(prev => prev.map(l => l.id === logId ? data[0] : l))
+    setEditingLog(null)
+    return null
+  }
+
   const deleteLog = async (logId) => {
     if (!window.confirm('Delete this log entry?')) return
     await supabase.from('tech_daily_logs').delete().eq('id', logId)
@@ -841,6 +855,9 @@ export default function TechLog({ isAdmin, featureProposals = true, featureCRM =
                         <p className="text-fp-muted text-xs">Hours</p>
                         <p className="text-[#C8622A] font-bold text-lg">{log.hours_worked || 0}</p>
                       </div>
+                      {canEditLog(log) && (
+                        <button onClick={() => setEditingLog(log)} title="Edit log" className="text-fp-muted hover:text-fp-text text-xs transition-colors ml-2">Edit</button>
+                      )}
                       {(isAdmin || log.user_id === profile?.id) && (
                         <button onClick={() => deleteLog(log.id)} className="text-fp-muted hover:text-red-400 text-xs transition-colors ml-2">✕</button>
                       )}
@@ -1336,6 +1353,90 @@ export default function TechLog({ isAdmin, featureProposals = true, featureCRM =
           </div>
         </div>
       )}
+
+      {editingLog && (
+        <EditLogModal log={editingLog} inputClass={inputClass} onSave={saveLogEdit} onClose={() => setEditingLog(null)} />
+      )}
+    </div>
+  )
+}
+
+// Edit an existing log: date, hours, summary, issues, and plain-text materials.
+// Job/ticket and per-item job materials stay as logged (they feed job material totals).
+function EditLogModal({ log, inputClass, onSave, onClose }) {
+  const isTicketLog = !!log.service_ticket_id
+  const materialsIsList = (() => { try { return Array.isArray(JSON.parse(log.materials_used)) } catch { return false } })()
+  const [f, setF] = useState({
+    log_date: log.log_date || '',
+    hours_worked: log.hours_worked ?? '',
+    work_summary: log.work_summary || '',
+    issues: log.issues || '',
+    materials_used: materialsIsList ? '' : (log.materials_used || ''),
+  })
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const hours = parseFloat(f.hours_worked)
+  const valid = f.log_date && f.work_summary.trim() && !(f.hours_worked !== '' && (isNaN(hours) || hours < 0 || hours > 24))
+
+  const save = async () => {
+    setSaving(true); setError('')
+    const err = await onSave(log.id, {
+      log_date: f.log_date,
+      hours_worked: isNaN(hours) ? 0 : hours,
+      work_summary: f.work_summary.trim(),
+      issues: f.issues.trim() || null,
+      ...(materialsIsList ? {} : { materials_used: f.materials_used.trim() || null }),
+    })
+    setSaving(false)
+    if (err) setError(err)
+  }
+
+  return (
+    <div className="fixed inset-0 bg-black/60 z-50 flex items-start justify-center pt-12 px-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-fp-card border border-fp-border rounded-2xl w-full max-w-lg mb-12 p-6 space-y-4" onClick={e => e.stopPropagation()}>
+        <div>
+          <h3 className="text-fp-text font-bold text-base">Edit Log</h3>
+          <p className="text-fp-muted text-xs mt-0.5">
+            {isTicketLog ? (log.service_tickets?.ticket_number || 'Service ticket') : (log.jobs?.name || 'Job')} · {log.profiles?.full_name || 'Tech'}
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="edit-log-date" className="text-fp-muted text-xs mb-1 block">Date</label>
+            <input id="edit-log-date" type="date" value={f.log_date} onChange={e => setF(p => ({ ...p, log_date: e.target.value }))} className={inputClass} />
+          </div>
+          <div>
+            <label htmlFor="edit-log-hours" className="text-fp-muted text-xs mb-1 block">Hours</label>
+            <input id="edit-log-hours" type="number" step="0.25" min="0" max="24" value={f.hours_worked} onChange={e => setF(p => ({ ...p, hours_worked: e.target.value }))} className={inputClass} />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="edit-log-summary" className="text-fp-muted text-xs mb-1 block">Work Summary <span className="text-[#C8622A]">*</span></label>
+          <textarea id="edit-log-summary" rows={4} value={f.work_summary} onChange={e => setF(p => ({ ...p, work_summary: e.target.value }))} className={inputClass + ' resize-none'} />
+        </div>
+        {!materialsIsList && (
+          <div>
+            <label htmlFor="edit-log-materials" className="text-fp-muted text-xs mb-1 block">Materials Used</label>
+            <input id="edit-log-materials" type="text" value={f.materials_used} onChange={e => setF(p => ({ ...p, materials_used: e.target.value }))} className={inputClass} />
+          </div>
+        )}
+        {!isTicketLog && (
+          <div>
+            <label htmlFor="edit-log-issues" className="text-fp-muted text-xs mb-1 block">Issues</label>
+            <textarea id="edit-log-issues" rows={2} value={f.issues} onChange={e => setF(p => ({ ...p, issues: e.target.value }))} className={inputClass + ' resize-none'} />
+          </div>
+        )}
+        {materialsIsList && <p className="text-fp-muted text-xs">Materials counted against the job's parts list stay as logged.</p>}
+        {isTicketLog && <p className="text-fp-muted text-xs">This changes the time log only. Billing on the service ticket isn't changed.</p>}
+        {error && <p className="text-red-400 text-xs">{error}</p>}
+        <div className="flex gap-3 pt-1">
+          <button onClick={onClose} className="flex-1 py-2 text-fp-muted hover:text-fp-text text-sm transition-colors">Cancel</button>
+          <button onClick={save} disabled={saving || !valid}
+            className="flex-1 bg-fp-brand text-white py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors disabled:opacity-50">
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+        </div>
+      </div>
     </div>
   )
 }
