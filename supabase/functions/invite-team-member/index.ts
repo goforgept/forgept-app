@@ -21,36 +21,59 @@ Deno.serve(async (req) => {
     })
   }
 
-  try {
-    const { email, fullName, orgId, orgRole } = await req.json()
+  const fail = (error: string, status = 400) =>
+    new Response(JSON.stringify({ error }), { status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } })
 
-    if (orgId !== profile.org_id) {
-      return new Response(JSON.stringify({ error: 'Forbidden' }), {
-        status: 403,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      })
+  try {
+    const body = await req.json()
+    const { orgId } = body
+    const email = String(body.email ?? '').trim().toLowerCase()
+    const fullNameRaw = String(body.fullName ?? '').trim().slice(0, 120)
+    // Only the two roles the invite form offers; never 'superadmin' or anything else
+    const orgRole = body.orgRole === 'admin' ? 'admin' : 'rep'
+
+    if (orgId !== profile.org_id) return fail('Forbidden', 403)
+    if (!fullNameRaw || !/^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i.test(email) || email.length > 254) {
+      return fail('Enter a valid name and email.')
     }
+    const fullNameHtml = fullNameRaw.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-    // brevoKey no longer needed — using Google Workspace SMTP
     const adminSupabase = createClient(supabaseUrl, serviceKey)
+    const adminHeaders = { 'Content-Type': 'application/json', 'apikey': serviceKey, 'Authorization': `Bearer ${serviceKey}` }
+
+    // Existing account with this email? Look it up by exact email (profiles), then confirm against the auth record.
+    // Never touch someone who belongs to another company or has already used their account.
+    const { data: existingProfile } = await adminSupabase.from('profiles')
+      .select('id, org_id').ilike('email', email.replace(/[\\%_]/g, (c) => `\\${c}`)).maybeSingle()
+    if (existingProfile) {
+      if (existingProfile.org_id && existingProfile.org_id !== profile.org_id) {
+        return fail('This email already has a ForgePt account with another company. Ask them to use a different email, or contact ForgePt support.', 409)
+      }
+      const userRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${existingProfile.id}`, { headers: adminHeaders })
+      const existingUser = userRes.ok ? await userRes.json() : null
+      if (!existingUser?.id || String(existingUser.email || '').toLowerCase() !== email) {
+        return fail('Could not check this email. Contact ForgePt support.', 409)
+      }
+      if (existingUser.last_sign_in_at) {
+        return fail(existingProfile.org_id === profile.org_id
+          ? 'This person is already on your team. They can use "Forgot password" on the login page if they need to reset it.'
+          : 'This email already has a ForgePt account. Contact ForgePt support to add it to your team.', 409)
+      }
+    }
 
     const tempPassword = Math.random().toString(36).slice(-10) + 'A1!'
 
     // Step 1: create auth user
     const authRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'apikey': serviceKey,
-        'Authorization': `Bearer ${serviceKey}`
-      },
+      headers: adminHeaders,
       body: JSON.stringify({
         email,
         password: tempPassword,
         email_confirm: true,
-        user_metadata: { full_name: fullName },
+        user_metadata: { full_name: fullNameRaw },
         app_metadata: { must_change_password: true }
       })
     })
@@ -59,33 +82,17 @@ Deno.serve(async (req) => {
     let userId = authData.id
 
     if (!userId) {
-      // Auth user already exists — find their ID and reset their password to the new temp one
-      const lookupRes = await fetch(`${supabaseUrl}/auth/v1/admin/users?email=${encodeURIComponent(email)}`, {
-        headers: { 'apikey': serviceKey, 'Authorization': `Bearer ${serviceKey}` }
-      })
-      const lookupData = await lookupRes.json()
-      userId = lookupData?.users?.[0]?.id
-
-      if (!userId) {
-        // Fallback: look up via profiles table
-        const { data: existing } = await adminSupabase
-          .from('profiles')
-          .select('id')
-          .eq('email', email)
-          .single()
-        userId = existing?.id
+      // Auth user already exists. Only a re-send is allowed: someone already invited to this team (or with no
+      // company) who has never logged in — checked above. Anything else is refused rather than guessed at.
+      if (!existingProfile) {
+        return fail('This email already has a ForgePt login. Contact ForgePt support to add it to your team.', 409)
       }
-
-      if (!userId) throw new Error(authData.message || authData.msg || 'Failed to create or find user')
+      userId = existingProfile.id
 
       // Reset the password so the new temp password in the email actually works
       const pwRes = await fetch(`${supabaseUrl}/auth/v1/admin/users/${userId}`, {
         method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': serviceKey,
-          'Authorization': `Bearer ${serviceKey}`
-        },
+        headers: adminHeaders,
         body: JSON.stringify({ password: tempPassword })
       })
       if (!pwRes.ok) {
@@ -104,7 +111,7 @@ Deno.serve(async (req) => {
     const profilePayload = {
       id: userId,
       email,
-      full_name: fullName,
+      full_name: fullNameRaw,
       org_id: profile.org_id,
       org_role: orgRole,
       role: orgRole,
@@ -136,7 +143,7 @@ Deno.serve(async (req) => {
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2 style="color: #0F1C2E;">You're invited to ForgePt.</h2>
-          <p>Hi ${fullName},</p>
+          <p>Hi ${fullNameHtml},</p>
           <p>You've been added to your team's ForgePt. account. Here are your login details:</p>
           <p><strong>Email:</strong> ${email}</p>
           <p><strong>Temporary Password:</strong> ${tempPassword}</p>

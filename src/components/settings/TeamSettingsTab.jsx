@@ -641,7 +641,7 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
       if (inviteForm.org_role_id) {
         await supabase.from('profiles')
           .update({ org_role_id: inviteForm.org_role_id })
-          .eq('email', inviteForm.email)
+          .eq('email', inviteForm.email.trim().toLowerCase())
           .eq('org_id', orgId)
       }
       setInviteSuccess(`Invite sent to ${inviteForm.email}`)
