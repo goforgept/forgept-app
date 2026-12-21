@@ -1,5 +1,5 @@
-// Deletes a whole organization and everything in it. Same order as delete-org-users (SuperAdmin),
-// which has been used in production. Service-role client required.
+// Deletes a whole organization and everything in it. Used by delete-org-users (SuperAdmin) and delete-account.
+// Service-role client required.
 // Returns the profile ids that belonged to the org (their auth logins are deleted by the caller).
 import { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2"
 
@@ -107,7 +107,43 @@ export async function deleteOrgData(admin: SupabaseClient, orgId: string): Promi
   // Catalog products last — placements and BOM lines that pointed at them are gone by now
   await delEq(admin, 'products', 'org_id', orgId)
 
-  await delEq(admin, 'profiles', 'org_id', orgId)
+  // Anything left that still points at this company's people (e.g. rows missing org_id) would block deleting
+  // their profiles: remove their own items, and clear references to them.
+  if (profileIds.length) {
+    await Promise.all([
+      del(admin, 'notifications', 'user_id', profileIds),
+      del(admin, 'api_keys', 'user_id', profileIds),
+      del(admin, 'push_tokens', 'user_id', profileIds),
+      del(admin, 'team_members', 'profile_id', profileIds),
+      del(admin, 'targets', 'profile_id', profileIds),
+      del(admin, 'activities', 'user_id', profileIds),
+      del(admin, 'proposal_activity', 'user_id', profileIds),
+      del(admin, 'proposal_photos', 'user_id', profileIds),
+      del(admin, 'tech_daily_logs', 'user_id', profileIds),
+      del(admin, 'job_photos', 'uploaded_by', profileIds),
+      del(admin, 'service_ticket_photos', 'uploaded_by', profileIds),
+      del(admin, 'client_emails', 'sent_by', profileIds),
+      del(admin, 'tasks', 'created_by', profileIds),
+      del(admin, 'tasks', 'assigned_to', profileIds),
+    ])
+    const clear = async (table: string, col: string) => {
+      const { error } = await admin.from(table).update({ [col]: null }).in(col, profileIds)
+      if (error) console.error(`clear ${table}.${col}:`, error.message)
+    }
+    await Promise.all([
+      clear('jobs', 'tech_id'), clear('jobs', 'assigned_pm'),
+      clear('job_checklist_items', 'completed_by'),
+      clear('service_tickets', 'assigned_tech_id'),
+      clear('teams', 'manager_id'),
+      clear('drawing_sheets', 'approved_by'),
+    ])
+  }
+
+  const { error: profErr } = await admin.from('profiles').delete().eq('org_id', orgId)
+  if (profErr) {
+    console.error('delete profiles:', profErr.message)
+    return { profileIds, orgError: `couldn't delete the company's users: ${profErr.message}` }
+  }
   const { error: orgErr } = await admin.from('organizations').delete().eq('id', orgId)
   return { profileIds, orgError: orgErr?.message ?? null }
 }

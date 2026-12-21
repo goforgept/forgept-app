@@ -314,6 +314,15 @@ function CatalogsTab() {
   )
 }
 
+// Edge functions put the real reason in the response body; supabase-js only says "non-2xx status code"
+async function fnErrorText(error) {
+  try {
+    const body = await error?.context?.json?.()
+    if (body?.error) return body.error
+  } catch { /* not JSON */ }
+  return error?.message || 'Unknown error'
+}
+
 export default function SuperAdmin() {
   const [orgs, setOrgs] = useState([])
   const [profiles, setProfiles] = useState([])
@@ -585,7 +594,7 @@ export default function SuperAdmin() {
       const { data, error } = await supabase.functions.invoke('delete-org-users', {
         body: { orgId: deleteModal.id },
       })
-      if (error) throw new Error(error.message)
+      if (error) throw new Error(await fnErrorText(error))
       if (data?.error) throw new Error(data.error)
 
       const deletedId = deleteModal.id
@@ -1325,8 +1334,9 @@ export default function SuperAdmin() {
                           <button
                             onClick={async () => {
                               if (!confirm(`Delete user ${u.email}? This cannot be undone.`)) return
-                              const { error } = await supabase.functions.invoke('delete-org-users', { body: { userId: u.id } })
-                              if (error) { alert('Failed to delete user: ' + error.message); return }
+                              const { data, error } = await supabase.functions.invoke('delete-org-users', { body: { userId: u.id } })
+                              if (error) { alert('Failed to delete user: ' + await fnErrorText(error)); return }
+                              if (data?.note) alert(data.note)
                               fetchOrgDetail(org.id)
                             }}
                             className="text-red-500/50 hover:text-red-400 text-xs transition-colors px-2 py-1 shrink-0"
