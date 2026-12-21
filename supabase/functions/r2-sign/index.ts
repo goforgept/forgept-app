@@ -122,6 +122,14 @@ Deno.serve(async (req) => {
       console.error(`Path violation: org=${orgId} path=${path}`)
       return forbidden()
     }
+    // Check the address R2 will actually see: URL parsing turns encoded dots (%2e%2e) into "..",
+    // which would step out of the org's folder after the text checks above passed.
+    const resolved = new URL(`${R2_ENDPOINT}/${bucket}/${path}`).pathname
+    const allowedPrefix = isSuperAdmin ? `/${bucket}/` : `/${bucket}/${orgId}/`
+    if (!resolved.startsWith(allowedPrefix)) {
+      console.error(`Path violation (resolved): org=${orgId} path=${path}`)
+      return forbidden()
+    }
 
     // PUT — upload
     if (req.method === 'PUT') {
