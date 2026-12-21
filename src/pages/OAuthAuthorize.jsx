@@ -3,6 +3,13 @@ import { useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { useProfile } from '../context/ProfileContext'
 
+// Schemes that run code or load local content must never be a redirect target, even if registered.
+// App schemes (cursor://, vscode://) and http(s) stay allowed so desktop AI tools keep working.
+const BLOCKED_SCHEMES = ['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'about:']
+function isSafeRedirect(uri) {
+  try { return !BLOCKED_SCHEMES.includes(new URL(uri).protocol.toLowerCase()) } catch { return false }
+}
+
 export default function OAuthAuthorize() {
   const [searchParams] = useSearchParams()
   const { profile, session, loading } = useProfile()
@@ -31,7 +38,7 @@ export default function OAuthAuthorize() {
       const res = await fetch(`/api/mcp/oauth/client?${qs}`)
       const data = await res.json()
       setClientName(data?.client_name || 'An AI assistant')
-      setClientCheck(res.ok && data?.redirect_ok && methodOk ? 'ok' : 'bad')
+      setClientCheck(res.ok && data?.redirect_ok && methodOk && isSafeRedirect(redirectUri) ? 'ok' : 'bad')
     } catch {
       setClientCheck('bad')
     }
@@ -61,6 +68,7 @@ export default function OAuthAuthorize() {
       return
     }
 
+    if (!isSafeRedirect(redirectUri)) { setErr('This app’s return address is not allowed.'); setApproving(false); return }
     const dest = new URL(redirectUri)
     dest.searchParams.set('code', code)
     if (state) dest.searchParams.set('state', state)
@@ -68,7 +76,7 @@ export default function OAuthAuthorize() {
   }
 
   const handleDeny = () => {
-    if (clientCheck !== 'ok') { window.location.href = '/'; return }
+    if (clientCheck !== 'ok' || !isSafeRedirect(redirectUri)) { window.location.href = '/'; return }
     const dest = new URL(redirectUri)
     dest.searchParams.set('error', 'access_denied')
     if (state) dest.searchParams.set('state', state)

@@ -9,6 +9,7 @@ import ActivityTimeline from '../components/ActivityTimeline'
 import TaskList from '../components/TaskList'
 import { clientName } from '../utils/client'
 import { normalizeLinkedIn, LinkedInIcon } from '../lib/linkedin'
+import { safeWebHref } from '../lib/safeUrl'
 import { useTags, TagEditor, TagList, applyTags } from '../components/tags/tags'
 import { fetchTiers, openProposalsForClient } from '../lib/pricingTiers'
 
@@ -804,7 +805,7 @@ const deleteMeeting = async (meetingId) => {
           {tiers.length > 0 && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Partner Tier</span><span className="text-fp-text text-sm font-semibold">{tiers.find(t => t.id === client?.pricing_tier_id)?.name || 'None (MSRP)'}</span></div>}
           {client?.industry && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Industry</span><span className="text-fp-text text-sm">{client.industry}</span></div>}
           {client?.website && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Website</span><button onClick={() => window.open(/^https?:\/\//i.test(client.website) ? client.website : `https://${client.website}`, '_blank')} className="text-[#C8622A] text-sm hover:underline text-left">{client.website.replace(/^https?:\/\//i, '')}</button></div>}
-          {client?.linkedin_url && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">LinkedIn</span><a href={client.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-[#C8622A] text-sm hover:underline inline-flex items-center gap-1"><LinkedInIcon className="w-3.5 h-3.5" />Company page</a></div>}
+          {safeWebHref(client?.linkedin_url) && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">LinkedIn</span><a href={safeWebHref(client.linkedin_url)} target="_blank" rel="noopener noreferrer" className="text-[#C8622A] text-sm hover:underline inline-flex items-center gap-1"><LinkedInIcon className="w-3.5 h-3.5" />Company page</a></div>}
           {fullAddress && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Address</span><a href={`https://maps.google.com/?q=${encodeURIComponent(fullAddress)}`} target="_blank" rel="noreferrer" className="text-fp-text text-sm hover:text-[#C8622A] transition-colors">{fullAddress}</a></div>}
           {client?.store_id && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Store ID</span><span className="text-fp-text text-sm font-mono">{client.store_id}</span></div>}
           {client?.net_terms && <div className="flex items-center gap-2"><span className="text-fp-muted text-xs uppercase tracking-wide">Terms</span><span className="text-fp-text text-sm font-semibold">{client.net_terms}</span></div>}
@@ -1109,8 +1110,8 @@ const deleteMeeting = async (meetingId) => {
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-fp-text font-semibold text-sm group-hover:text-[#C8622A] transition-colors">{contact.full_name}</p>
                           {contact.is_primary && <span className="text-xs px-1.5 py-0.5 rounded bg-[#C8622A]/15 text-[#C8622A] font-semibold">Primary</span>}
-                          {contact.linkedin_url && (
-                            <a href={contact.linkedin_url} target="_blank" rel="noopener noreferrer"
+                          {safeWebHref(contact.linkedin_url) && (
+                            <a href={safeWebHref(contact.linkedin_url)} target="_blank" rel="noopener noreferrer"
                               onClick={e => e.stopPropagation()} title="Open LinkedIn profile"
                               className="text-fp-muted hover:text-[#0A66C2] transition-colors">
                               <LinkedInIcon className="w-3.5 h-3.5" />

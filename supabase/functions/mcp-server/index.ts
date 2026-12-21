@@ -1438,17 +1438,29 @@ Deno.serve(async (req) => {
     try { body = await req.json() } catch {
       return Response.json({ error: "invalid_request" }, { status: 400, headers: CORS })
     }
+    // Redirect addresses must be real URLs and never a code-running scheme (javascript:, data:…),
+    // or the approval page could be made to run script on app.goforgept.com.
+    const blocked = ["javascript:", "data:", "vbscript:", "file:", "blob:", "about:"]
+    const uris = Array.isArray(body?.redirect_uris) ? body.redirect_uris : []
+    const uriOk = (u: unknown) => {
+      if (typeof u !== "string" || u.length > 2000) return false
+      try { return !blocked.includes(new URL(u).protocol.toLowerCase()) } catch { return false }
+    }
+    if (!uris.length || uris.length > 10 || !uris.every(uriOk)) {
+      return Response.json({ error: "invalid_redirect_uri" }, { status: 400, headers: CORS })
+    }
+    const clientName = typeof body.client_name === "string" ? body.client_name.slice(0, 100) : "AI Assistant"
     const clientId = crypto.randomUUID()
     const { error } = await sb.from("oauth_clients").insert({
       client_id: clientId,
-      client_name: body.client_name || "AI Assistant",
-      redirect_uris: body.redirect_uris || [],
+      client_name: clientName || "AI Assistant",
+      redirect_uris: uris,
     })
     if (error) return Response.json({ error: "server_error" }, { status: 500, headers: CORS })
     return Response.json({
       client_id: clientId,
-      client_name: body.client_name,
-      redirect_uris: body.redirect_uris,
+      client_name: clientName || "AI Assistant",
+      redirect_uris: uris,
       grant_types: ["authorization_code"],
       response_types: ["code"],
       token_endpoint_auth_method: "none",
