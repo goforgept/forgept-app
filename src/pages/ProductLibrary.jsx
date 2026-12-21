@@ -4,6 +4,8 @@ import Sidebar from '../components/Sidebar'
 import * as XLSX from 'xlsx'
 import { useProfile } from '../context/ProfileContext'
 import { usePermissions } from '../hooks/usePermissions'
+import SpecLinkInput from '../components/SpecLinkInput'
+import { parseSpecUrl, safeSpecUrl, specDomain, specLinkError } from '../lib/specSheet'
 
 const CATEGORIES = ['Electrical','Mechanical','Audio/Visual','Security','Networking','Material','Roofing Materials','Insulation','Windows & Doors','Flooring','Painting & Finishing','Plumbing','HVAC','Solar','Hardware','Other']
 
@@ -42,7 +44,7 @@ export default function ProductLibrary({ isAdmin, featureProposals = true, featu
   const [activeTab, setActiveTab] = useState('library') // 'library' | catalog slug
   // Add product form
   const [showAddForm, setShowAddForm] = useState(false)
-  const [addForm, setAddForm] = useState({ item_name: '', manufacturer: '', part_number: '', category: '', sub_category: '', unit: 'ea', description: '', msrp: '', lead_time: '', country_of_origin: '', berry_compliance: '', is_component: false, vendor: '', your_cost: '', pricing_date: new Date().toISOString().split('T')[0] })
+  const [addForm, setAddForm] = useState({ item_name: '', manufacturer: '', part_number: '', category: '', sub_category: '', unit: 'ea', description: '', msrp: '', lead_time: '', country_of_origin: '', berry_compliance: '', is_component: false, spec_sheet_url: '', vendor: '', your_cost: '', pricing_date: new Date().toISOString().split('T')[0] })
   const [saving, setSaving] = useState(false)
   // Add vendor price inline
   const [addingPriceFor, setAddingPriceFor] = useState(null) // product_id or `cat_${catalog_product_id}`
@@ -256,7 +258,7 @@ const skipNames = [
         const partNumberMap = {} // part_number → product id
         ;(existingProds || []).forEach(p => { if (p.part_number) partNumberMap[p.part_number.toLowerCase()] = p.id })
 
-        let addedProducts = 0, updatedPrices = 0, addedPrices = 0
+        let addedProducts = 0, updatedPrices = 0, addedPrices = 0, updatedSpecs = 0, skippedSpecs = 0
         const vendorsImported = new Set()
 
         for (const r of rows) {
@@ -269,6 +271,10 @@ const skipNames = [
   const subCategory = String(r['Sub Category'] || r['sub_category'] || r['SubCategory'] || r['Sub-Category'] || '').trim() || null
   const description = String(r['Sales Description'] || r['Purchase Description'] || r['Description'] || r['description'] || r['ShortDescription'] || '').trim() || null
   const manufacturer = String(r['Manufacturer'] || r['manufacturer'] || r['Mfr'] || r['Brand'] || '').trim() || null
+  const specRaw = String(r['Spec Sheet URL'] || r['Spec Sheet'] || r['spec_sheet_url'] || '').trim()
+  const specParsed = specRaw ? parseSpecUrl(specRaw) : null
+  if (specParsed?.error) skippedSpecs++
+  const specUrl = specParsed?.url || null
 
   // Skip non-product rows (QuickBooks services, Portal.io labor/fee rows)
   if (itemType === 'service' || itemType === 'labor' || itemType === 'fee') continue
@@ -310,6 +316,7 @@ const skipNames = [
     unit: String(r['Unit'] || r['unit'] || 'ea').trim().toLowerCase() || 'ea',
     description,
     msrp: price && price > 0 ? price : null,
+    ...(specUrl ? { spec_sheet_url: specUrl } : {}),
     active: true,
   })
               .select('id')
@@ -319,6 +326,10 @@ const skipNames = [
             productId = newProd.id
             if (partNumber) partNumberMap[partNumber.toLowerCase()] = productId
             addedProducts++
+          } else if (specUrl) {
+            // Existing product: add/replace its spec sheet link from the sheet
+            const { error: specErr } = await supabase.from('product_library').update({ spec_sheet_url: specUrl }).eq('id', productId)
+            if (!specErr) updatedSpecs++
           }
 
           // For QB imports with no vendor, still import the product — just skip pricing row
@@ -353,6 +364,8 @@ if (!finalCost) continue
           added: addedPrices,
           updated: updatedPrices,
           vendors: [...vendorsImported],
+          specsUpdated: updatedSpecs,
+          specsSkipped: skippedSpecs,
         })
         fetchAll()
       } catch (err) {
@@ -400,7 +413,7 @@ if (!finalCost) continue
 
   // ─── Template download ────────────────────────────────────────────────────
   const downloadTemplate = () => {
-    const headers = ['Item Name', 'Manufacturer', 'Part #', 'Category', 'Unit', 'Description', 'Vendor', 'Your Cost', 'Pricing Date']
+    const headers = ['Item Name', 'Manufacturer', 'Part #', 'Category', 'Unit', 'Description', 'Vendor', 'Your Cost', 'Pricing Date', 'Spec Sheet URL']
     const examples = [
       ['IP Camera 4MP', 'Hikvision', 'DS-2CD2143G2-I', 'Security', 'ea', '4MP outdoor fixed dome', 'Anixter', '47.50', '2026-04-01'],
       ['IP Camera 4MP', 'Hikvision', 'DS-2CD2143G2-I', 'Security', 'ea', '4MP outdoor fixed dome', 'Graybar', '49.00', '2026-04-01'],
@@ -416,10 +429,14 @@ if (!finalCost) continue
   // ─── Add product manually ─────────────────────────────────────────────────
   const handleAddProduct = async () => {
     if (!addForm.item_name) { setError('Item name is required'); return }
+    const specErr = specLinkError(addForm.spec_sheet_url)
+    if (specErr) { setError('Spec sheet link: ' + specErr); return }
     setSaving(true); setError(null)
-    const { vendor: _v, your_cost: _c, pricing_date: _pd, ...productFields } = addForm
+    const { vendor: _v, your_cost: _c, pricing_date: _pd, spec_sheet_url: rawSpec, ...productFields } = addForm
+    const specUrl = String(rawSpec || '').trim() ? parseSpecUrl(rawSpec).url : null
     const { error: err } = await supabase.from('product_library').insert({
       ...productFields,
+      ...(specUrl ? { spec_sheet_url: specUrl } : {}),
       org_id: orgId,
       part_number: addForm.part_number || null,
       sub_category: addForm.sub_category || null,
@@ -447,7 +464,7 @@ if (!finalCost) continue
         source: 'manual',
       })
     }
-    setAddForm({ item_name: '', manufacturer: '', part_number: '', category: '', sub_category: '', unit: 'ea', description: '', msrp: '', lead_time: '', country_of_origin: '', berry_compliance: '', is_component: false, vendor: '', your_cost: '', pricing_date: new Date().toISOString().split('T')[0] })
+    setAddForm({ item_name: '', manufacturer: '', part_number: '', category: '', sub_category: '', unit: 'ea', description: '', msrp: '', lead_time: '', country_of_origin: '', berry_compliance: '', is_component: false, spec_sheet_url: '', vendor: '', your_cost: '', pricing_date: new Date().toISOString().split('T')[0] })
     setShowAddForm(false); setSaving(false)
     await fetchAll()
     if (newProd?.id) setExpandedId(newProd.id)
@@ -632,6 +649,8 @@ if (!finalCost) continue
               <p className="text-green-400/70 text-xs mt-0.5">
                 {uploadResult.products} new products · {uploadResult.added} vendor prices added · {uploadResult.updated} updated
                 {uploadResult.vendors.length > 0 && ` · Vendors: ${uploadResult.vendors.join(', ')}`}
+                {uploadResult.specsUpdated > 0 && ` · ${uploadResult.specsUpdated} spec sheet link${uploadResult.specsUpdated !== 1 ? 's' : ''} updated`}
+                {uploadResult.specsSkipped > 0 && ` · ${uploadResult.specsSkipped} spec sheet link${uploadResult.specsSkipped !== 1 ? 's' : ''} skipped (not a safe https link)`}
               </p>
             </div>
             <button onClick={() => setUploadResult(null)} className="text-fp-muted hover:text-fp-text text-lg leading-none">×</button>
@@ -661,6 +680,9 @@ if (!finalCost) continue
                 </select>
               </div>
               <div><label className="text-fp-muted text-xs mb-1 block">Description</label><input type="text" value={addForm.description} onChange={e => setAddForm(p => ({ ...p, description: e.target.value }))} className={inputCls} /></div>
+              <div><label htmlFor="pl-add-spec" className="text-fp-muted text-xs mb-1 block">Spec Sheet Link</label>
+                <SpecLinkInput id="pl-add-spec" value={addForm.spec_sheet_url} onChange={v => setAddForm(p => ({ ...p, spec_sheet_url: v }))} />
+              </div>
               <div className="flex items-center gap-2 pt-1">
                 <button type="button" onClick={() => setAddForm(p => ({ ...p, is_component: !p.is_component }))}
                   className={`relative inline-flex items-center w-9 h-5 rounded-full transition-colors ${addForm.is_component ? 'bg-fp-brand' : 'bg-fp-border'}`}>
@@ -988,6 +1010,9 @@ if (!finalCost) continue
           <div><label className="text-fp-muted text-xs mb-1 block">Description</label>
             <input type="text" value={editForm.description || ''} onChange={e => setEditForm(p => ({ ...p, description: e.target.value }))} className={inputCls} />
           </div>
+          <div><label htmlFor={`pl-edit-spec-${p.id}`} className="text-fp-muted text-xs mb-1 block">Spec Sheet Link</label>
+            <SpecLinkInput id={`pl-edit-spec-${p.id}`} value={editForm.spec_sheet_url} onChange={v => setEditForm(f => ({ ...f, spec_sheet_url: v }))} />
+          </div>
           <div className="flex items-center gap-2 pt-1">
             <button type="button" onClick={() => setEditForm(p => ({ ...p, is_component: !p.is_component }))}
               className={`relative inline-flex items-center w-9 h-5 rounded-full transition-colors ${editForm.is_component ? 'bg-fp-brand' : 'bg-fp-border'}`}>
@@ -1021,7 +1046,12 @@ if (!finalCost) continue
         <div className="flex gap-2">
           <button onClick={() => setEditingProductId(null)} className="text-fp-muted hover:text-fp-text text-xs transition-colors">Cancel</button>
           <button onClick={async () => {
+            const specErr = specLinkError(editForm.spec_sheet_url)
+            if (specErr) { setError('Spec sheet link: ' + specErr); return }
+            const specUrl = String(editForm.spec_sheet_url || '').trim() ? parseSpecUrl(editForm.spec_sheet_url).url : null
             const { error: updErr } = await supabase.from('product_library').update({
+              // Only send the column when there's a link or it already exists (so a missing column can't break saves)
+              ...(specUrl || 'spec_sheet_url' in p ? { spec_sheet_url: specUrl } : {}),
               item_name: editForm.item_name,
               manufacturer: editForm.manufacturer || null,
               part_number: editForm.part_number || null,
@@ -1047,6 +1077,10 @@ if (!finalCost) continue
       <div className="flex items-start justify-between mb-2">
         <div>
           {p.description && <p className="text-fp-muted text-xs italic mb-1">{p.description}</p>}
+          {safeSpecUrl(p.spec_sheet_url) && (
+            <a href={safeSpecUrl(p.spec_sheet_url)} target="_blank" rel="noopener noreferrer" title={specDomain(p.spec_sheet_url)}
+              className="inline-block text-blue-500 hover:underline text-xs mb-1">Spec sheet ↗</a>
+          )}
           {featureComplianceFields && (p.lead_time || p.country_of_origin || p.berry_compliance) && (
             <div className="flex items-center gap-3 mt-1 flex-wrap">
               {p.lead_time && <span className="text-fp-muted text-xs">Lead: <span className="text-fp-text">{p.lead_time}</span></span>}
@@ -1056,7 +1090,7 @@ if (!finalCost) continue
           )}
         </div>
         {canEdit && (
-          <button onClick={() => { setEditingProductId(p.id); setEditForm({ item_name: p.item_name, manufacturer: p.manufacturer, part_number: p.part_number, category: p.category, sub_category: p.sub_category || '', unit: p.unit, description: p.description, msrp: p.msrp ?? '', lead_time: p.lead_time || '', country_of_origin: p.country_of_origin || '', berry_compliance: p.berry_compliance || '', is_component: p.is_component || false }) }}
+          <button onClick={() => { setEditingProductId(p.id); setEditForm({ item_name: p.item_name, manufacturer: p.manufacturer, part_number: p.part_number, category: p.category, sub_category: p.sub_category || '', unit: p.unit, description: p.description, msrp: p.msrp ?? '', lead_time: p.lead_time || '', country_of_origin: p.country_of_origin || '', berry_compliance: p.berry_compliance || '', is_component: p.is_component || false, spec_sheet_url: p.spec_sheet_url || '' }) }}
             className="text-fp-muted hover:text-fp-text text-xs transition-colors">✎ Edit</button>
         )}
       </div>

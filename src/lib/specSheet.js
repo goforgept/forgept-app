@@ -38,6 +38,12 @@ export function specDomain(stored) {
   return new URL(href).hostname.replace(/^www\./i, '')
 }
 
+/** Error message for a typed link, or null when it's empty or fine. */
+export const specLinkError = (value) => {
+  const v = String(value ?? '').trim()
+  return v ? (parseSpecUrl(v).error || null) : null
+}
+
 const partKey = (p) => String(p ?? '').trim().toLowerCase()
 
 /** Map of lower-cased part number → safe spec sheet URL for an org's catalog. Empty map on any error. */
@@ -45,19 +51,23 @@ export async function fetchSpecSheetMap(orgId, partNumbers) {
   const map = new Map()
   const parts = [...new Set((partNumbers || []).map(p => String(p ?? '').trim()).filter(Boolean))]
   if (!orgId || !parts.length) return map
-  try {
-    for (let i = 0; i < parts.length; i += 150) {
-      const { data, error } = await supabase.from('products')
-        .select('part_number, spec_sheet_url, active')
-        .eq('org_id', orgId).not('spec_sheet_url', 'is', null).in('part_number', parts.slice(i, i + 150))
-      if (error) return map
-      // Active products win over deleted ones with the same part number
-      for (const r of [...(data || [])].sort((a, b) => Number(a.active !== false) - Number(b.active !== false))) {
-        const href = safeSpecUrl(r.spec_sheet_url)
-        if (href) map.set(partKey(r.part_number), href)
+  // Integrators keep products in the Product Library, manufacturers in the Catalog. Product Library is read
+  // first so a Catalog link (if both have the part) wins. Each table is optional: a missing column just adds nothing.
+  for (const table of ['product_library', 'products']) {
+    try {
+      for (let i = 0; i < parts.length; i += 150) {
+        const { data, error } = await supabase.from(table)
+          .select('part_number, spec_sheet_url, active')
+          .eq('org_id', orgId).not('spec_sheet_url', 'is', null).in('part_number', parts.slice(i, i + 150))
+        if (error) break
+        // Active products win over deleted ones with the same part number
+        for (const r of [...(data || [])].sort((a, b) => Number(a.active !== false) - Number(b.active !== false))) {
+          const href = safeSpecUrl(r.spec_sheet_url)
+          if (href) map.set(partKey(r.part_number), href)
+        }
       }
-    }
-  } catch { /* column missing or offline → no links */ }
+    } catch { /* column missing or offline → no links from this table */ }
+  }
   return map
 }
 

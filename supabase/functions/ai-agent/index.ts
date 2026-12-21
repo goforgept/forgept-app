@@ -734,8 +734,9 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
     }
 
     case "search_products": {
+      // '*' so spec_sheet_url comes along once that column exists (an explicit list would break before then)
       let query = supabase.from("product_library")
-        .select("item_name, part_number, manufacturer, category, description, msrp")
+        .select("*")
         .eq("org_id", orgId)
         .order("item_name")
         .limit(30)
@@ -800,6 +801,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
         category: p.category || null,
         description: p.description || null,
         msrp: money(p.msrp),
+        spec_sheet_url: typeof p.spec_sheet_url === "string" && /^https?:\/\//i.test(p.spec_sheet_url) ? p.spec_sheet_url : null,
       }))
       return {
         total: own.length + lib.length,
@@ -1142,7 +1144,7 @@ DESIGNER: Floor plan design tool — upload drawings, place security/AV symbols,
 
 PRODUCT LIBRARY: Org-wide product catalog. Import from Excel or QuickBooks. Used in proposals and Designer placements.
 
-CATALOG & SPEC SHEETS: Each product on the Catalog page can have a Spec Sheet Link (an https:// web address to the product's data sheet). Add it in the New Product form or with Edit on the product row; the Excel template also has a "Spec Sheet URL" column. Only normal web links are accepted (no javascript:, data: or file links, no links with a username/password, no bare IP addresses); a typed link without https:// gets it added. The form shows which website the link goes to and has a Test link button. On proposal PDFs and the client signing page, any line whose part number matches a catalog product with a link shows the part # in blue and clickable; lines without a link stay plain. Links are looked up when the PDF is made, so adding a link later also updates older proposals.
+CATALOG & SPEC SHEETS: Integrators add spec sheet links on the Product Library page (Spec Sheet Link box in New Product or Edit; the Excel template has a "Spec Sheet URL" column, and importing it adds or updates links for existing part numbers). Each product on the Catalog page (manufacturers) can also have a Spec Sheet Link (an https:// web address to the product's data sheet). Add it in the New Product form or with Edit on the product row; the Excel template also has a "Spec Sheet URL" column. Only normal web links are accepted (no javascript:, data: or file links, no links with a username/password, no bare IP addresses); a typed link without https:// gets it added. The form shows which website the link goes to and has a Test link button. On proposal PDFs and the client signing page, any line whose part number matches a catalog product with a link shows the part # in blue and clickable; lines without a link stay plain. Links are looked up when the PDF is made, so adding a link later also updates older proposals.
 
 PROPOSAL PRICING DISPLAY: Hide Material Unit Prices and Hide Labor Breakdown hide per-item/per-role prices, but customer PDFs, Word downloads and the signing page always show totals and the Grand Total. Only the Installer Copy has no pricing.
 

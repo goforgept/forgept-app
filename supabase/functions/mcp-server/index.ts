@@ -1026,8 +1026,9 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       const q = input.query ? `%${input.query}%` : null
 
       // 1. Org's custom product library
+      // '*' so spec_sheet_url comes along once that column exists
       let libQuery = supabase.from("product_library")
-        .select("id, item_name, part_number, manufacturer, category, description, msrp")
+        .select("*")
         .eq("org_id", orgId).eq("active", true).order("item_name").limit(50)
       if (q) libQuery = libQuery.or(`item_name.ilike.${q},part_number.ilike.${q},manufacturer.ilike.${q},description.ilike.${q}`)
       if (input.category) libQuery = libQuery.ilike("category", `%${input.category}%`)
@@ -1057,6 +1058,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
           msrp: p.msrp != null ? `$${Number(p.msrp).toFixed(2)}` : null,
           your_cost: best ? `$${Number(best.cost).toFixed(2)}` : null,
           vendor: best?.vendor || null,
+          spec_sheet_url: typeof p.spec_sheet_url === "string" && /^https?:\/\//i.test(p.spec_sheet_url) ? p.spec_sheet_url : null,
           source: "library",
         }
       })

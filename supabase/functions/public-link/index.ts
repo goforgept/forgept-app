@@ -44,19 +44,22 @@ function safeSpecUrl(raw: unknown): string | null {
 async function withSpecSheets(orgId: string, items: any[]) {
   const parts = [...new Set(items.map(i => String(i.part_number_sku ?? '').trim()).filter(Boolean))]
   if (!orgId || !parts.length) return items
-  try {
-    const map = new Map<string, string>()
-    for (let i = 0; i < parts.length; i += 150) {
-      const { data, error } = await db.from('products').select('part_number, spec_sheet_url, active')
-        .eq('org_id', orgId).not('spec_sheet_url', 'is', null).in('part_number', parts.slice(i, i + 150))
-      if (error) return items
-      for (const r of [...(data || [])].sort((a: any, b: any) => Number(a.active !== false) - Number(b.active !== false))) {
-        const href = safeSpecUrl(r.spec_sheet_url)
-        if (href) map.set(String(r.part_number).trim().toLowerCase(), href)
+  const map = new Map<string, string>()
+  // Integrators: Product Library; manufacturers: Catalog (read last, so it wins). A missing column adds nothing.
+  for (const table of ['product_library', 'products']) {
+    try {
+      for (let i = 0; i < parts.length; i += 150) {
+        const { data, error } = await db.from(table).select('part_number, spec_sheet_url, active')
+          .eq('org_id', orgId).not('spec_sheet_url', 'is', null).in('part_number', parts.slice(i, i + 150))
+        if (error) break
+        for (const r of [...(data || [])].sort((a: any, b: any) => Number(a.active !== false) - Number(b.active !== false))) {
+          const href = safeSpecUrl(r.spec_sheet_url)
+          if (href) map.set(String(r.part_number).trim().toLowerCase(), href)
+        }
       }
-    }
-    return items.map(i => ({ ...i, spec_sheet_url: map.get(String(i.part_number_sku ?? '').trim().toLowerCase()) || null }))
-  } catch { return items }
+    } catch { /* skip this table */ }
+  }
+  return items.map(i => ({ ...i, spec_sheet_url: map.get(String(i.part_number_sku ?? '').trim().toLowerCase()) || null }))
 }
 
 async function signLoad(token: string) {
