@@ -1084,8 +1084,8 @@ Deno.serve(async (req) => {
 
   // Check feature flag + load limit
   const { data: org } = await supabase.from("organizations")
-    .select("feature_ai_agent, ai_request_limit").eq("id", profile.org_id).single()
-  if (!org?.feature_ai_agent) {
+    .select("feature_ai_agent, ai_request_limit, feature_designer_only").eq("id", profile.org_id).single()
+  if (!org?.feature_ai_agent || org?.feature_designer_only) {
     return new Response(JSON.stringify({ error: "AI Agent not enabled for this organization" }), {
       status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" }
     })

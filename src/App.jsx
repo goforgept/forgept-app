@@ -216,6 +216,22 @@ function App() {
         <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
         {!session ? (
           <Route path="*" element={<Login />} />
+        ) : features.designerOnly && !isSuperAdmin ? (
+          // Designer-only companies: only these pages exist. Everything else (proposals, quoting, pipeline,
+          // invoices…) redirects to the Designer, so typing a URL can't reach a full-suite page.
+          <>
+            <Route path="/designer" element={<DesignerProjects {...sharedProps} />} />
+            <Route path="/designer/:proposalId" element={<Designer {...sharedProps} />} />
+            {features.drawingTool && <Route path="/sld" element={<SLDProjects {...sharedProps} />} />}
+            {features.drawingTool && <Route path="/sld/:id" element={<SLD {...sharedProps} />} />}
+            <Route path="/clients" element={<PermRoute area="clients"><Clients {...sharedProps} /></PermRoute>} />
+            <Route path="/client/:id" element={<PermRoute area="clients"><ClientDetail {...sharedProps} /></PermRoute>} />
+            <Route path="/settings" element={<Settings {...sharedProps} />} />
+            <Route path="/faq" element={<FAQ {...sharedProps} />} />
+            <Route path="/integrations/google/callback" element={<GoogleCallback />} />
+            <Route path="/integrations/microsoft/callback" element={<MicrosoftCallback />} />
+            <Route path="*" element={<Navigate to="/designer" replace />} />
+          </>
         ) : (
           <>
             <Route path="/" element={
@@ -280,7 +296,7 @@ function App() {
           </>
         )}
       </Routes>
-      {session && features.aiAgent && !isTechnician && <AIAgent />}
+      {session && features.aiAgent && !isTechnician && !features.designerOnly && <AIAgent />}
     </>
   )
 }

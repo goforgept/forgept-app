@@ -136,6 +136,7 @@ const faqs = [
   {
     category: 'Designer & Drawing Tool',
     items: [
+      { q: 'I\'m on the Designer plan — how do I keep projects organized by client?', a: 'Use Clients in the menu to add clients, their contacts and their locations. When you click New Project, pick the client (or add a new one), the contact and the location, then name the project — it opens straight in the Designer. Each client\'s page lists its projects, and you can start a new one from there with + New Project. Quotes, pricing, pipeline and the AI agent are part of the full suite; when you upgrade, every project is already saved under the right client, contact and location.' },
       { q: 'What is the Designer?', a: 'The Designer is a built-in floor plan and system design tool. You can upload architectural drawings (PDFs or images) as a backdrop, then place security and AV symbols directly on the drawing to create a professional system design.' },
       { q: 'How do I add a drawing sheet?', a: 'Open a proposal and navigate to the Designer. Click Add Sheet to upload a floor plan or image file. You can have multiple sheets per proposal — one per floor or area.' },
       { q: 'How do I place devices on a drawing?', a: 'Select a symbol from the symbol palette on the left, then click anywhere on the drawing to place it. You can then select placed devices to assign a product from your catalog, set quantities, and add accessories.' },

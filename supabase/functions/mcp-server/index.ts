@@ -1557,6 +1557,12 @@ Deno.serve(async (req) => {
   const orgId: string  = keyRow.org_id
   const userId: string | null = keyRow.user_id || null
 
+  // Designer-only companies don't get the AI connector (it can create proposals and quotes)
+  const { data: keyOrg } = await sb.from("organizations").select("feature_designer_only").eq("id", orgId).maybeSingle()
+  if (keyOrg?.feature_designer_only) {
+    return new Response(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32003, message: "The AI connector isn't included in the ForgePt Designer plan. Upgrade to the full suite to use it." } }), { status: 403, headers: { ...CORS, "Content-Type": "application/json" } })
+  }
+
   sb.from("api_keys").update({ last_used_at: new Date().toISOString() }).eq("id", keyRow.id)
 
   let body: any

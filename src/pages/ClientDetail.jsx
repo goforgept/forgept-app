@@ -36,6 +36,8 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
   const { id } = useParams()
   const navigate = useNavigate()
   const { profile } = useProfile()
+  // Designer-only companies: clients, contacts, locations and projects (opened in the Designer); no quotes, money or CRM extras
+  const designerOnly = !!profile?.organizations?.feature_designer_only
   const { canWrite } = usePermissions()
   const [client, setClient] = useState(null)
   const [proposals, setProposals] = useState([])
@@ -763,7 +765,7 @@ const deleteMeeting = async (meetingId) => {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {featureAiEmail && canWrite('clients') && (
+              {featureAiEmail && !designerOnly && canWrite('clients') && (
                 <button onClick={() => {
                   if (!client?.email) { alert('Add an email address to this client first.'); return }
                   setShowEmailModal(true); setDraftedEmail(''); setEmailForm({ subject: '', context: '' })
@@ -773,9 +775,18 @@ const deleteMeeting = async (meetingId) => {
               {canWrite('clients') && <button onClick={archiveClient} className="text-fp-muted text-sm hover:text-yellow-400 transition-colors px-2">Archive</button>}
               {canWrite('clients') && <button onClick={deleteClient} className="text-fp-muted text-sm hover:text-red-400 transition-colors px-2">Delete</button>}
               {canWrite('clients') && <button onClick={() => setEditingClient(true)} className="bg-fp-inset text-fp-text px-3 py-1.5 rounded-lg text-sm hover:bg-fp-hover transition-colors">Edit Client</button>}
-              {canWrite('proposals') && <button onClick={handleNewProposal} className="bg-fp-brand text-white px-3 py-1.5 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">+ New Proposal</button>}
+              {designerOnly
+                ? <button onClick={() => navigate(`/designer?newFor=${id}`)} className="bg-fp-brand text-white px-3 py-1.5 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">+ New Project</button>
+                : canWrite('proposals') && <button onClick={handleNewProposal} className="bg-fp-brand text-white px-3 py-1.5 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">+ New Proposal</button>}
             </div>
           </div>
+          {designerOnly ? (
+          <div className="grid grid-cols-3 gap-4 mt-6">
+            <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Projects</p><p className="text-fp-text text-xl font-bold">{proposals.length}</p></div>
+            <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Contacts</p><p className="text-fp-text text-xl font-bold">{contacts.length}</p></div>
+            <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Locations</p><p className="text-fp-text text-xl font-bold">{locations.length}</p></div>
+          </div>
+          ) : (
           <div className="grid grid-cols-5 gap-4 mt-6">
             <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Proposals</p><p className="text-fp-text text-xl font-bold">{proposals.length}</p></div>
             <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Pipeline</p><p className="text-fp-text text-xl font-bold">${fmt(totalPipeline)}</p></div>
@@ -783,6 +794,7 @@ const deleteMeeting = async (meetingId) => {
             <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Win Rate</p><p className="text-fp-text text-xl font-bold">{winRate}%</p></div>
             <div className="bg-fp-inset rounded-lg p-3"><p className="text-fp-muted text-xs mb-1">Locations</p><p className="text-fp-text text-xl font-bold">{locations.length}</p></div>
           </div>
+          )}
         </div>
 
         {/* Contact strip */}
@@ -801,13 +813,18 @@ const deleteMeeting = async (meetingId) => {
 
         {/* Tabs */}
         {(() => {
-          const primaryTabs = [
+          const primaryTabs = designerOnly ? [
+            { key: 'proposals', label: 'Projects',   count: proposals.length },
+            { key: 'contacts',  label: 'Contacts',   count: contacts.length },
+            { key: 'locations', label: 'Locations',  count: locations.length },
+            { key: 'notes',     label: 'Notes',      count: null },
+          ] : [
             { key: 'proposals', label: 'Proposals',  count: proposals.length },
             { key: 'contacts',  label: 'Contacts',   count: contacts.length },
             { key: 'locations', label: 'Locations',  count: locations.length },
             { key: 'activity',  label: 'Activity',   count: null },
           ]
-          const overflowTabs = [
+          const overflowTabs = designerOnly ? [] : [
             { key: 'subscriptions', label: 'Subscriptions',  count: subscriptions.length },
             ...(profile?.organizations?.org_type !== 'manufacturer'
               ? [{ key: 'tickets', label: 'Service Tickets', count: clientTickets.length }] : []),
@@ -837,7 +854,7 @@ const deleteMeeting = async (meetingId) => {
                   ))}
 
                   {/* More button — dropdown portaled to body so it escapes the overflow clip */}
-                  <button
+                  {overflowTabs.length > 0 && <button
                     ref={moreRef}
                     onClick={() => {
                       if (moreOpen) { setMoreOpen(false); setMoreMenuPos(null); return }
@@ -857,7 +874,7 @@ const deleteMeeting = async (meetingId) => {
                   >
                     {overflowActive ? overflowActive.label : 'More'}
                     <span className="text-sm leading-none opacity-60">{moreOpen ? '−' : '+'}</span>
-                  </button>
+                  </button>}
                 </div>
               </div>
 
@@ -890,8 +907,35 @@ const deleteMeeting = async (meetingId) => {
           )
         })()}
 
+        {/* Designer-only: projects open in the Designer */}
+        {activeTab === 'proposals' && designerOnly && (
+          <div className="bg-fp-card rounded-xl p-6">
+            {proposals.length === 0 ? (
+              <div className="text-center py-8">
+                <p className="text-fp-muted mb-4">No projects yet for this client.</p>
+                <button onClick={() => navigate(`/designer?newFor=${id}`)} className="bg-fp-brand text-white px-6 py-2 rounded-lg text-sm font-semibold hover:bg-[#b5571f] transition-colors">+ Create First Project</button>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {proposals.map(proposal => (
+                  <div key={proposal.id} onClick={() => navigate(`/designer/${proposal.id}`)}
+                    className="flex justify-between items-center bg-fp-inset rounded-lg p-4 cursor-pointer transition-colors group">
+                    <div>
+                      <p className="text-fp-text font-semibold group-hover:text-[#C8622A] transition-colors">{proposal.proposal_name || 'Untitled project'}</p>
+                      <p className="text-fp-muted text-sm mt-0.5">
+                        {[proposal.client_name, locations.find(l => l.id === proposal.location_id)?.site_name, proposal.created_at && `Started ${new Date(proposal.created_at).toLocaleDateString()}`].filter(Boolean).join(' · ')}
+                      </p>
+                    </div>
+                    <span className="text-fp-muted group-hover:text-fp-text transition-colors text-sm">Open in Designer →</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Proposals tab */}
-        {activeTab === 'proposals' && (
+        {activeTab === 'proposals' && !designerOnly && (
           <div className="bg-fp-card rounded-xl p-6">
             {proposals.length === 0 ? (
               <div className="text-center py-8">

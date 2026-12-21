@@ -333,6 +333,7 @@ export default function Sidebar({ isAdmin: isAdminProp, isDevTeam: isDevTeamProp
         label: 'Designer',
         links: [
           { label: 'My Projects', path: '/designer', icon: '📐' },
+          { label: 'Clients', path: '/clients', icon: '🏢' },
           { label: 'Settings', path: '/settings', icon: '⚙️' },
         ]
       }]

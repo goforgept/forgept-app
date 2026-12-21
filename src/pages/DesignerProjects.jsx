@@ -1,8 +1,10 @@
 import { useState, useEffect } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { usePermissions } from '../hooks/usePermissions'
+import { useProfile } from '../context/ProfileContext'
+import NewProjectModal from '../components/designer/NewProjectModal'
 
 // ─── DesignerProjects ─────────────────────────────────────────────────────────
 // Entry point for full ForgePt users accessing Designer from Sidebar.
@@ -17,11 +19,24 @@ export default function DesignerProjects({ isAdmin, featureProposals, featureCRM
   const [search, setSearch]       = useState('')
   const [filter, setFilter]       = useState('all') // 'all' | 'active' | 'draft' | 'approved'
 
+  const { profile: ctxProfile } = useProfile()
+  const designerOnly = !!(featureDesignerOnly || ctxProfile?.organizations?.feature_designer_only)
+  const [searchParams, setSearchParams] = useSearchParams()
+  // Designer-only: New Project asks for the client first (?newFor=<clientId> comes from the client page)
+  const [showNewProject, setShowNewProject] = useState(false)
+  const presetClientId = searchParams.get('newFor') || null
+  useEffect(() => { if (designerOnly && presetClientId) setShowNewProject(true) }, [designerOnly, presetClientId])
+  const closeNewProject = () => {
+    setShowNewProject(false)
+    if (presetClientId) { searchParams.delete('newFor'); setSearchParams(searchParams, { replace: true }) }
+  }
+
   useEffect(() => {
     load()
   }, [])
 
   const handleNewProject = async () => {
+    if (designerOnly) { setShowNewProject(true); return }
     try {
       const { data: { user } } = await supabase.auth.getUser()
       const { data: profile }  = await supabase
@@ -337,7 +352,7 @@ export default function DesignerProjects({ isAdmin, featureProposals, featureCRM
                   <table className="w-full text-sm">
                     <thead>
                       <tr className="border-b border-fp-border">
-                        <th className="text-left px-4 py-3 text-fp-muted font-medium text-xs">Proposal</th>
+                        <th className="text-left px-4 py-3 text-fp-muted font-medium text-xs">{designerOnly ? 'Project' : 'Proposal'}</th>
                         <th className="text-left px-4 py-3 text-fp-muted font-medium text-xs">Client</th>
                         <th className="text-left px-4 py-3 text-fp-muted font-medium text-xs">Status</th>
                         <th className="px-4 py-3"/>
@@ -384,13 +399,17 @@ export default function DesignerProjects({ isAdmin, featureProposals, featureCRM
                 </div>
                 <p className="text-fp-text font-semibold text-lg">No drawings yet</p>
                 <p className="text-fp-muted text-sm mt-2 max-w-sm">
-                  Open a proposal and click "Open in Designer" to start your first floor plan drawing.
+                  {designerOnly ? 'Click New Project, choose the client, and start your first floor plan drawing.' : 'Open a proposal and click "Open in Designer" to start your first floor plan drawing.'}
                 </p>
               </div>
             )}
           </>
         )}
       </div>
+      {showNewProject && (
+        <NewProjectModal profile={ctxProfile} presetClientId={presetClientId}
+          onCreated={(proposalId) => navigate(`/designer/${proposalId}`)} onClose={closeNewProject} />
+      )}
     </div>
   )
 }
