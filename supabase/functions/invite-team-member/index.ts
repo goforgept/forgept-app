@@ -6,7 +6,7 @@ import { sendEmail } from "../_shared/email.ts"
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
-  const { profile, error } = await validateUser(req)
+  const { user, profile, error } = await validateUser(req)
   if (error) {
     return new Response(JSON.stringify({ error }), {
       status: 401,
@@ -139,7 +139,7 @@ Deno.serve(async (req) => {
     await sendEmail({
       to: email,
       subject: "You've been invited to ForgePt.",
-      replyTo: profile.email,
+      replyTo: user?.email || undefined,   // the admin who sent the invite
       html: `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
           <h2 style="color: #0F1C2E;">You're invited to ForgePt.</h2>

@@ -30,9 +30,10 @@ async function updateOrg(orgId: string, patch: Record<string, unknown>) {
   })
 }
 
-async function getOrgByCustomerId(customerId: string): Promise<{ id: string; name: string; preferred_payment_method?: string } | null> {
+async function getOrgByCustomerId(customerId: string): Promise<{ id: string; name: string; preferred_payment_method?: string; stripe_subscription_id?: string | null } | null> {
+  // stripe_subscription_id is needed: the invoice/subscription handlers only act on the subscription we track
   const res = await fetch(
-    `${SUPABASE_URL}/rest/v1/organizations?stripe_customer_id=eq.${customerId}&select=id,name,preferred_payment_method`,
+    `${SUPABASE_URL}/rest/v1/organizations?stripe_customer_id=eq.${encodeURIComponent(customerId)}&select=id,name,preferred_payment_method,stripe_subscription_id`,
     { headers: dbHeaders }
   )
   const rows = await res.json()
