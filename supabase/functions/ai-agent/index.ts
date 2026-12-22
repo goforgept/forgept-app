@@ -63,7 +63,6 @@ const TOOLS = [
       properties: {
         title: { type: "string", description: "Task title" },
         due_date: { type: "string", description: "Due date in YYYY-MM-DD format" },
-        notes: { type: "string", description: "Additional notes" },
         client_name: { type: "string", description: "Client to associate this task with" },
       },
       required: ["title"],
@@ -177,6 +176,7 @@ const TOOLS = [
         type: { type: "string", enum: ["call", "email", "meeting", "note"], description: "Type of activity" },
         title: { type: "string", description: "Short summary — e.g. 'Called Marcus, no answer'" },
         body: { type: "string", description: "Longer notes — what was discussed, objections, next steps" },
+        outcome: { type: "string", enum: ["connected", "voicemail", "no_answer", "held", "no_show"], description: "Optional. Calls: connected, voicemail or no_answer. Meetings: held or no_show." },
         company: { type: "string", description: "Client company name to associate this activity with" },
         proposal_name: { type: "string", description: "Proposal name to link this activity to (optional)" },
         follow_up_date: { type: "string", description: "If a follow-up task should be created, the due date in YYYY-MM-DD format" },
@@ -366,6 +366,10 @@ function tierDiscount(tier: any, category: string | null): number {
   return Math.min(100, Math.max(0, pct))
 }
 
+const OUTCOMES_BY_TYPE: Record<string, string[]> = { call: ["connected", "voicemail", "no_answer"], meeting: ["held", "no_show"] }
+const validOutcome = (type: string, outcome: unknown) =>
+  typeof outcome === "string" && (OUTCOMES_BY_TYPE[type] || []).includes(outcome) ? outcome : null
+
 async function executeTool(name: string, input: any, supabase: any, orgId: string, userId: string, perms: Record<string, string>) {
   // Permission gate
   const rule = TOOL_PERMS[name]
@@ -461,12 +465,13 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       }
       const { data, error } = await supabase.from("tasks").insert({
         org_id: orgId,
-        user_id: userId,
+        assigned_to: userId,
+        created_by: userId,
         title: input.title,
         due_date: input.due_date || null,
-        notes: input.notes || null,
         client_id: clientId,
-        status: "pending",
+        priority: "normal",
+        completed: false,
       }).select("id, title").single()
       if (error) return { error: error.message }
       return { success: true, id: data.id, title: data.title, action: "created_task" }
@@ -576,7 +581,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
           .ilike("proposal_name", `%${input.proposal_name}%`).limit(1).maybeSingle()
         if (pr) { proposalId = pr.id; if (!clientId) clientId = pr.client_id }
       }
-      await supabase.from("activities").insert({
+      const { error: actErr } = await supabase.from("activities").insert({
         org_id: orgId,
         user_id: userId,
         client_id: clientId,
@@ -584,17 +589,24 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
         type: input.type,
         title: input.title,
         body: input.body || null,
-        source: "ai",
+        source: "user",
+        outcome: validOutcome(input.type, input.outcome),
+        occurred_at: new Date().toISOString(),
       })
+      if (actErr) return { error: actErr.message }
       if (input.follow_up_date) {
-        await supabase.from("tasks").insert({
+        const { error: taskErr } = await supabase.from("tasks").insert({
           org_id: orgId,
-          user_id: userId,
+          assigned_to: userId,
+          created_by: userId,
           client_id: clientId,
+          proposal_id: proposalId,
           title: `Follow up: ${input.title}`,
           due_date: input.follow_up_date,
-          status: "pending",
+          priority: "normal",
+          completed: false,
         })
+        if (taskErr) return { success: true, type: input.type, title: input.title, follow_up_created: false, follow_up_error: taskErr.message, action: "logged_activity" }
       }
       return { success: true, type: input.type, title: input.title, follow_up_created: !!input.follow_up_date, action: "logged_activity" }
     }
@@ -620,13 +632,13 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
 
       const [{ data: activities }, { data: tasks }, { data: emails }] = await Promise.all([
         supabase.from("activities")
-          .select("type, title, body, created_at, profiles(full_name)")
+          .select("type, title, body, outcome, occurred_at, created_at, profiles(full_name)")
           .eq("proposal_id", proposal.id)
           .order("created_at", { ascending: false }).limit(10),
         supabase.from("tasks")
-          .select("title, due_date, status")
-          .eq("org_id", orgId).eq("client_id", proposal.id)
-          .neq("status", "completed").limit(5),
+          .select("title, due_date, completed")
+          .eq("org_id", orgId).eq("proposal_id", proposal.id)
+          .eq("completed", false).limit(5),
         supabase.from("client_emails")
           .select("subject, sent_at, opened_at, open_count, to_email")
           .eq("proposal_id", proposal.id)
@@ -721,9 +733,9 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
           .eq("org_id", orgId).eq("client_id", client.id)
           .neq("status", "closed").limit(5),
         supabase.from("tasks")
-          .select("id, title, due_date, status")
+          .select("id, title, due_date, completed")
           .eq("org_id", orgId).eq("client_id", client.id)
-          .neq("status", "completed").limit(5),
+          .eq("completed", false).limit(5),
       ])
       const [{ data: contacts }, clientTags] = await Promise.all([
         supabase.from("client_contacts").select("full_name, title, email, phone, linkedin_url, is_primary")
@@ -984,7 +996,6 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
 
       const { data, error } = await supabase.from("tasks").insert({
         org_id: orgId,
-        user_id: userId,
         assigned_to: userId,
         created_by: userId,
         client_id: client.id,
@@ -1125,6 +1136,8 @@ ForgePt is a field service and sales management platform for integrators, contra
 PROPOSALS: Create, edit, and send proposals with a BOM (bill of materials), scope of work (AI-generated or manual), labor items, tax, and markup. Export to PDF or DOCX. Send to clients with e-signature support. Pipeline view (Kanban board) tracks stages. Forecast page shows weighted revenue projections.
 
 CLIENTS & CRM: Store clients with contacts, addresses, and linked proposals. Tasks and follow-ups can be linked to clients. Zoho CRM and QBO customer sync available.
+
+ACTIVITY LOGGING: On a client's Activity tab or a proposal's Activity section, the box at the top logs a Note, Call, Email or Meeting. Type what happened: the first line becomes the title, the rest becomes notes; Log button or ⌘/Ctrl + Enter saves. Calls have an outcome (Connected, Left voicemail, No answer); meetings have Held or No-show. "When" defaults to Just now; Earlier… sets the real date/time it happened (no future times). Optional contact and proposal can be linked. Follow up (Tomorrow, 3 days, 1 week, Pick date) creates a task linked to the client/proposal. An Upcoming list above the timeline shows open tasks; check the box to complete one. The timeline is grouped by day with filters (All, Calls, Emails, Meetings, Notes, Updates). Automatic updates (status changes, signatures, invoices) show as small gray lines and can't be edited. Use the ⋯ menu on an entry to Edit or Delete it: people can change their own entries, admins anyone's. Managers can also log activity for a rep from the Sales KPIs page.
 
 INVOICES: Create invoices from proposals or standalone. Track status (Draft, Sent, Partially Paid, Paid, Overdue). Connect to QuickBooks Online or Stripe for payment. Auto-invoice engine bills recurring line items automatically.
 

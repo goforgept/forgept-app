@@ -4,6 +4,7 @@ import { supabase } from '../supabase'
 import { useProfile } from '../context/ProfileContext'
 import Sidebar from '../components/Sidebar'
 import { regionMemberIds } from '../lib/regions'
+import ActivityComposer from '../components/activity/ActivityComposer'
 import { fetchGoals, indexGoals, recurringGoal, saveGoals, ACTIVITY_METRICS } from '../lib/goals'
 
 const METRICS = [
@@ -85,11 +86,6 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
 
   // Log activity modal
   const [logModal, setLogModal] = useState(null) // { rep }
-  const [logForm, setLogForm] = useState({ type: 'call', clientQuery: '', clientId: null, proposalId: null, title: '', body: '', followUpDate: '' })
-  const [clientSuggestions, setClientSuggestions] = useState([])
-  const [clientProposals, setClientProposals] = useState([])
-  const [clientContacts, setClientContacts] = useState([])
-  const [logSaving, setLogSaving] = useState(false)
 
   useEffect(() => {
     if (!profile?.org_id) return
@@ -258,70 +254,7 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
     setDrilldownLoading(false)
   }
 
-  const openLogModal = (rep) => {
-    setLogForm({ type: 'call', clientQuery: '', clientId: null, proposalId: null, contactId: null, title: '', body: '', followUpDate: '' })
-    setClientSuggestions([])
-    setClientProposals([])
-    setClientContacts([])
-    setLogModal({ rep })
-  }
-
-  const searchClients = async (query) => {
-    if (!query || query.length < 2) { setClientSuggestions([]); return }
-    const q = `%${query}%`
-    const [{ data: byCompany }, { data: byContact }] = await Promise.all([
-      supabase.from('clients')
-        .select('id, company, client_name')
-        .eq('org_id', profile.org_id)
-        .or(`company.ilike.${q},client_name.ilike.${q}`)
-        .limit(5),
-      supabase.from('client_contacts')
-        .select('id, full_name, client_id, clients(id, company, client_name)')
-        .eq('org_id', profile.org_id)
-        .ilike('full_name', q)
-        .limit(5),
-    ])
-    // Merge: contacts found via name → pull their parent client record
-    const contactClients = (byContact || [])
-      .filter(ct => ct.clients)
-      .map(ct => ({ id: ct.clients.id, company: ct.clients.company, client_name: ct.clients.client_name, _matchedContact: ct.full_name }))
-    // Dedupe by client id
-    const seen = new Set((byCompany || []).map(c => c.id))
-    const merged = [...(byCompany || []), ...contactClients.filter(c => !seen.has(c.id))]
-    setClientSuggestions(merged.slice(0, 6))
-  }
-
-  const handleLogActivity = async () => {
-    if (!logForm.title) return
-    setLogSaving(true)
-    await supabase.from('activities').insert({
-      org_id: profile.org_id,
-      user_id: logModal.rep.id,
-      client_id: logForm.clientId || null,
-      proposal_id: logForm.proposalId || null,
-      contact_id: logForm.contactId || null,
-      type: logForm.type,
-      title: logForm.title,
-      body: logForm.body || null,
-    })
-    if (logForm.followUpDate) {
-      await supabase.from('tasks').insert({
-        org_id: profile.org_id,
-        user_id: logModal.rep.id,
-        client_id: logForm.clientId || null,
-        title: `Follow up: ${logForm.title}`,
-        due_date: logForm.followUpDate,
-        status: 'pending',
-      })
-    }
-    setLogModal(null)
-    setLogForm({ type: 'call', clientQuery: '', clientId: null, proposalId: null, contactId: null, title: '', body: '', followUpDate: '' })
-    setClientSuggestions([])
-    setClientProposals([])
-    setClientContacts([])
-    setLogSaving(false)
-    load()
-  }
+  const openLogModal = (rep) => setLogModal({ rep })
 
   const toggleCollapse = (repId) =>
     setCollapsed(prev => ({ ...prev, [repId]: !prev[repId] }))
@@ -600,169 +533,16 @@ export default function SalesKPI({ isAdmin, isSalesManager, featureProposals = t
             <button onClick={() => setLogModal(null)} className="text-fp-muted hover:text-fp-text text-xl leading-none">×</button>
           </div>
 
-          <div className="p-5 space-y-4 overflow-y-auto">
-            {/* Type */}
-            <div>
-              <p className="text-fp-muted text-xs mb-2">Type</p>
-              <div className="flex gap-2 flex-wrap">
-                {[{ value: 'call', label: '📞 Call' }, { value: 'email', label: '✉️ Email' }, { value: 'meeting', label: '🤝 Meeting' }, { value: 'note', label: '📝 Note' }].map(t => (
-                  <button key={t.value} onClick={() => setLogForm(f => ({ ...f, type: t.value }))}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${logForm.type === t.value ? 'bg-fp-brand text-white' : 'bg-fp-inset text-fp-muted hover:text-fp-text'}`}>
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Client */}
-            <div className="relative">
-              <p className="text-fp-muted text-xs mb-1.5">Client <span className="text-fp-muted">(optional)</span></p>
-              <input
-                type="text"
-                value={logForm.clientQuery}
-                onChange={e => {
-                  const v = e.target.value
-                  setLogForm(f => ({ ...f, clientQuery: v, clientId: null, proposalId: null, contactId: null }))
-                  if (!v) { setClientProposals([]); setClientContacts([]) }
-                  searchClients(v)
-                }}
-                onBlur={() => setTimeout(() => setClientSuggestions([]), 150)}
-                placeholder="Search by company name..."
-                style={{ fontSize: '16px' }}
-                className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
-              />
-              {clientSuggestions.length > 0 && (
-                <div className="absolute top-full left-0 right-0 bg-fp-card border border-fp-border rounded-lg mt-1 z-10 shadow-lg overflow-hidden">
-                  {clientSuggestions.map(c => (
-                    <button key={c.id}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={async (e) => {
-                        e.stopPropagation()
-                        setLogForm(f => ({ ...f, clientQuery: c.company, clientId: c.id, proposalId: null, contactId: null }))
-                        setClientSuggestions([])
-                        const [{ data: props }, { data: contacts }] = await Promise.all([
-                          supabase.from('proposals')
-                            .select('id, proposal_name')
-                            .eq('org_id', profile.org_id)
-                            .eq('client_id', c.id)
-                            .not('status', 'in', '("Won","Lost")')
-                            .order('created_at', { ascending: false })
-                            .limit(6),
-                          supabase.from('client_contacts')
-                            .select('id, full_name')
-                            .eq('org_id', profile.org_id)
-                            .eq('client_id', c.id)
-                            .order('is_primary', { ascending: false })
-                            .limit(8),
-                        ])
-                        setClientProposals(props || [])
-                        // Prepend main POC if not already in client_contacts
-                        const allContacts = contacts || []
-                        if (c.client_name) {
-                          const alreadyListed = allContacts.some(ct => ct.full_name === c.client_name)
-                          if (!alreadyListed) {
-                            allContacts.unshift({ id: null, full_name: c.client_name, isPOC: true })
-                          }
-                        }
-                        setClientContacts(allContacts)
-                      }}
-                      className="w-full text-left px-3 py-2 text-sm text-fp-text hover:bg-fp-inset transition-colors">
-                      <span>{c.company}</span>
-                      {c._matchedContact && (
-                        <span className="text-fp-muted text-xs ml-2">· {c._matchedContact}</span>
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Contact picker */}
-            {clientContacts.some(ct => ct.id) && (
-              <div>
-                <p className="text-fp-muted text-xs mb-1.5">Contact <span className="text-fp-muted">(optional)</span></p>
-                <select
-                  value={logForm.contactId || ''}
-                  onChange={e => setLogForm(f => ({ ...f, contactId: e.target.value || null }))}
-                  style={{ fontSize: '16px' }}
-                  className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
-                >
-                  <option value="">— Select contact —</option>
-                  {clientContacts.filter(ct => ct.id).map(ct => (
-                    <option key={ct.id} value={ct.id}>
-                      {ct.full_name}{ct.isPOC ? ' (Main POC)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Proposal picker */}
-            {clientProposals.length > 0 && (
-              <div>
-                <p className="text-fp-muted text-xs mb-1.5">Link to proposal <span className="text-fp-muted">(optional)</span></p>
-                <select
-                  value={logForm.proposalId || ''}
-                  onChange={e => setLogForm(f => ({ ...f, proposalId: e.target.value || null }))}
-                  style={{ fontSize: '16px' }}
-                  className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
-                >
-                  <option value="">— Select proposal —</option>
-                  {clientProposals.map(p => (
-                    <option key={p.id} value={p.id}>{p.proposal_name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
-
-            {/* Title */}
-            <div>
-              <p className="text-fp-muted text-xs mb-1.5">Summary <span className="text-fp-brand">*</span></p>
-              <input
-                type="text"
-                value={logForm.title}
-                onChange={e => setLogForm(f => ({ ...f, title: e.target.value }))}
-                placeholder={logForm.type === 'call' ? 'e.g. Called Marcus, left voicemail' : logForm.type === 'email' ? 'e.g. Sent follow-up on proposal' : logForm.type === 'meeting' ? 'e.g. Site walkthrough at HQ' : 'e.g. Client wants to revisit scope'}
-                style={{ fontSize: '16px' }}
-                className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
-              />
-            </div>
-
-            {/* Notes */}
-            <div>
-              <p className="text-fp-muted text-xs mb-1.5">Notes <span className="text-fp-muted">(optional)</span></p>
-              <textarea
-                value={logForm.body}
-                onChange={e => setLogForm(f => ({ ...f, body: e.target.value }))}
-                placeholder="What was discussed, objections, next steps..."
-                rows={3}
-                style={{ fontSize: '16px' }}
-                className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand resize-none"
-              />
-            </div>
-
-            {/* Follow-up */}
-            <div>
-              <p className="text-fp-muted text-xs mb-1.5">Follow-up task <span className="text-fp-muted">(optional)</span></p>
-              <input
-                type="date"
-                value={logForm.followUpDate}
-                onChange={e => setLogForm(f => ({ ...f, followUpDate: e.target.value }))}
-                min={new Date().toISOString().split('T')[0]}
-                style={{ fontSize: '16px' }}
-                className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
-              />
-            </div>
-          </div>
-
-          <div className="flex gap-3 p-5 border-t border-fp-border shrink-0">
-            <button onClick={() => setLogModal(null)} className="flex-1 text-fp-muted hover:text-fp-text text-sm py-2 rounded-lg bg-fp-inset transition-colors">
-              Cancel
-            </button>
-            <button onClick={handleLogActivity} disabled={!logForm.title || logSaving}
-              className="flex-1 bg-fp-brand text-white text-sm font-semibold py-2 rounded-lg hover:bg-[#b5571f] transition-colors disabled:opacity-50">
-              {logSaving ? 'Saving...' : 'Log Activity'}
-            </button>
+          <div className="p-4 overflow-y-auto">
+            <ActivityComposer
+              orgId={profile.org_id}
+              userId={logModal.rep.id}
+              createdBy={profile.id}
+              searchClients
+              autoFocus
+              onSaved={() => { setLogModal(null); load() }}
+              onCancel={() => setLogModal(null)}
+            />
           </div>
         </div>
       </div>

@@ -4877,7 +4877,7 @@ const analyzeDrawing = async () => {
           </>
         )}
 
-        <ActivityTimeline proposalId={id} orgId={proposal?.org_id} userId={profile?.id} contacts={proposalContacts} />
+        <ActivityTimeline proposalId={id} clientId={proposal?.client_id || null} orgId={proposal?.org_id} userId={profile?.id} isAdmin={isAdmin || !!profile?.org_roles?.is_admin} contacts={proposalContacts} refreshKey={activityRefreshKey} />
 
         <POList proposalId={id} />
 

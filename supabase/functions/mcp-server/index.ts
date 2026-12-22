@@ -262,6 +262,7 @@ const TOOLS = [
       properties: {
         type: { type: "string", enum: ["call", "email", "meeting", "note"] },
         title: { type: "string" }, body: { type: "string" },
+        outcome: { type: "string", enum: ["connected", "voicemail", "no_answer", "held", "no_show"], description: "Optional. Calls: connected, voicemail, no_answer. Meetings: held, no_show." },
         company: { type: "string" }, proposal_name: { type: "string" },
         follow_up_date: { type: "string", description: "YYYY-MM-DD" },
       },
@@ -275,7 +276,7 @@ const TOOLS = [
       type: "object",
       properties: {
         title: { type: "string" }, due_date: { type: "string" },
-        notes: { type: "string" }, client_name: { type: "string" },
+        client_name: { type: "string" },
       },
       required: ["title"],
     },
@@ -468,6 +469,10 @@ async function resolveOrCreateSection(supabase: any, proposalId: string, orgId: 
 
 // ─── Tool execution ───────────────────────────────────────────────────────────
 
+const OUTCOMES_BY_TYPE: Record<string, string[]> = { call: ["connected", "voicemail", "no_answer"], meeting: ["held", "no_show"] }
+const validOutcome = (type: string, outcome: unknown) =>
+  typeof outcome === "string" && (OUTCOMES_BY_TYPE[type] || []).includes(outcome) ? outcome : null
+
 async function executeTool(name: string, input: any, supabase: any, orgId: string, userId: string | null): Promise<any> {
   switch (name) {
 
@@ -518,8 +523,8 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       const [{ data: proposals }, { data: tickets }, { data: tasks }] = await Promise.all([
         proposalsQ,
         ticketsQ,
-        supabase.from("tasks").select("id, title, due_date, status")
-          .eq("org_id", orgId).eq("client_id", client.id).neq("status", "completed").limit(5),
+        supabase.from("tasks").select("id, title, due_date, completed")
+          .eq("org_id", orgId).eq("client_id", client.id).eq("completed", false).limit(5),
       ])
       const clientTags = await tagNamesFor(supabase, "client", client.id)
       return { client: { ...client, tags: clientTags }, contacts: contacts || [], proposals: proposals || [], tickets: tickets || [], pending_tasks: tasks || [] }
@@ -931,10 +936,10 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
       }
       if (!proposal) return { error: "No matching proposal found." }
       const [{ data: activities }, { data: tasks }, { data: emails }] = await Promise.all([
-        supabase.from("activities").select("type, title, body, created_at, profiles(full_name)")
+        supabase.from("activities").select("type, title, body, outcome, occurred_at, created_at, profiles(full_name)")
           .eq("proposal_id", proposal.id).order("created_at", { ascending: false }).limit(10),
-        supabase.from("tasks").select("title, due_date, status")
-          .eq("org_id", orgId).eq("client_id", proposal.id).neq("status", "completed").limit(5),
+        supabase.from("tasks").select("title, due_date, completed")
+          .eq("org_id", orgId).eq("proposal_id", proposal.id).eq("completed", false).limit(5),
         supabase.from("client_emails").select("subject, sent_at, opened_at, open_count, to_email")
           .eq("proposal_id", proposal.id).order("sent_at", { ascending: false }).limit(5),
       ])
@@ -962,15 +967,21 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
           .eq("org_id", orgId).ilike("proposal_name", `%${input.proposal_name}%`).limit(1).maybeSingle()
         if (pr) { proposalId = pr.id; if (!clientId) clientId = pr.client_id }
       }
-      await supabase.from("activities").insert({
+      const { error: actErr } = await supabase.from("activities").insert({
         org_id: orgId, user_id: userId || null, client_id: clientId, proposal_id: proposalId,
-        type: input.type, title: input.title, body: input.body || null, source: "mcp",
+        type: input.type, title: input.title, body: input.body || null, source: "user",
+        outcome: validOutcome(input.type, input.outcome),
+        occurred_at: new Date().toISOString(),
       })
+      if (actErr) return { error: actErr.message }
       if (input.follow_up_date) {
-        await supabase.from("tasks").insert({
-          org_id: orgId, user_id: userId || null, client_id: clientId,
-          title: `Follow up: ${input.title}`, due_date: input.follow_up_date, status: "pending",
+        const { error: taskErr } = await supabase.from("tasks").insert({
+          org_id: orgId, assigned_to: userId || null, created_by: userId || null,
+          client_id: clientId, proposal_id: proposalId,
+          title: `Follow up: ${input.title}`, due_date: input.follow_up_date,
+          priority: "normal", completed: false,
         })
+        if (taskErr) return { success: true, type: input.type, title: input.title, follow_up_created: false, follow_up_error: taskErr.message, action: "logged_activity" }
       }
       return { success: true, type: input.type, title: input.title, follow_up_created: !!input.follow_up_date, action: "logged_activity" }
     }
@@ -983,9 +994,9 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
         clientId = cl?.id || null
       }
       const { data, error } = await supabase.from("tasks").insert({
-        org_id: orgId, user_id: userId || null, title: input.title,
-        due_date: input.due_date || null, notes: input.notes || null,
-        client_id: clientId, status: "pending",
+        org_id: orgId, assigned_to: userId || null, created_by: userId || null, title: input.title,
+        due_date: input.due_date || null,
+        client_id: clientId, priority: "normal", completed: false,
       }).select("id, title").single()
       if (error) return { error: error.message }
       return { success: true, id: data.id, title: data.title, action: "created_task" }
@@ -1012,7 +1023,7 @@ async function executeTool(name: string, input: any, supabase: any, orgId: strin
         .select("id, company").eq("org_id", orgId).ilike("company", `%${input.company}%`).limit(1).maybeSingle()
       if (!client) return { error: `No client found matching "${input.company}".` }
       const { data, error } = await supabase.from("tasks").insert({
-        org_id: orgId, user_id: userId || null, assigned_to: userId || null, created_by: userId || null,
+        org_id: orgId, assigned_to: userId || null, created_by: userId || null,
         client_id: client.id, title: input.title, due_date: input.date,
         start_time: input.time || null, duration_minutes: input.duration_minutes || 60,
         meeting_type: input.meeting_type || "Sales Call", is_virtual: input.is_virtual || false,

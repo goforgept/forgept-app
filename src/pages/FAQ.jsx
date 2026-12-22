@@ -116,6 +116,17 @@ const faqs = [
     ]
   },
   {
+    category: 'Activity Logging',
+    items: [
+      { q: 'How do I log a call, email, meeting or note?', a: 'Open a client (Activity tab) or a proposal and use the box at the top of Activity. Pick Note, Call, Email or Meeting, then type what happened — the first line becomes the title and anything below it becomes the notes. Press Log (or ⌘/Ctrl + Enter) to save.' },
+      { q: 'Can I record how a call went?', a: 'Yes. For calls, pick an outcome: Connected, Left voicemail or No answer. For meetings, pick Held or No-show. The outcome shows as a small badge on the entry.' },
+      { q: 'How do I log something that happened earlier?', a: 'Under When, click Earlier… and choose the date and time it actually happened. The entry is placed on that day in the timeline. Future times are not allowed; use a follow-up for upcoming work.' },
+      { q: 'How do I schedule a follow-up while logging?', a: 'Under Follow up, choose Tomorrow, 3 days, 1 week or Pick date. A task is created for the same person, linked to the client and proposal, and it shows in the Upcoming list above the timeline until it is checked off.' },
+      { q: 'Can I edit or delete an activity?', a: 'Yes. Hover an entry and click the ⋯ menu, then Edit or Delete. You can change your own entries; admins can change anyone’s. Automatic updates (status changes, signatures, invoices and similar) can’t be edited.' },
+      { q: 'What are the small gray lines in the timeline?', a: 'Those are automatic updates ForgePt records for you, such as status changes or a proposal being signed. They are kept small so calls, emails and meetings stand out. Use the filter buttons (All, Calls, Emails, Meetings, Notes, Updates) to show only one kind.' },
+    ]
+  },
+  {
     category: 'Tasks',
     items: [
       { q: 'How do I create a task?', a: 'Go to the Tasks page and click New Task. Enter a title, assign it to a team member, set a due date, and optionally link it to a client or proposal. Tasks can also be created as meetings with attendees.' },

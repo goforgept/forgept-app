@@ -1302,7 +1302,7 @@ const deleteMeeting = async (meetingId) => {
           </div>
         )}
 
-        {activeTab === 'activity' && <ActivityTimeline clientId={id} orgId={client?.org_id} userId={profile?.id} contacts={contacts} proposals={proposals} />}
+        {activeTab === 'activity' && <ActivityTimeline clientId={id} orgId={client?.org_id} userId={profile?.id} isAdmin={isAdmin || !!profile?.org_roles?.is_admin} contacts={contacts} proposals={proposals} />}
         {activeTab === 'tasks' && <TaskList clientId={id} orgId={client?.org_id} userId={profile?.id} profiles={teamProfiles} />}
 
         {activeTab === 'emails' && (
