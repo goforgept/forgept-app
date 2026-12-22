@@ -202,7 +202,7 @@ function App() {
         return (
           <div className="fixed top-0 left-0 right-0 z-[9998] bg-amber-600 text-white text-xs flex items-center justify-center gap-3 px-4 py-2">
             <span>⚠ Your free trial has ended. Contact us to continue using ForgePt.</span>
-            <a href="mailto:support@forgept.com" className="underline font-semibold hover:no-underline whitespace-nowrap">Get in touch →</a>
+            <a href="mailto:support@goforgept.com" className="underline font-semibold hover:no-underline whitespace-nowrap">Get in touch →</a>
           </div>
         )
       })()}
