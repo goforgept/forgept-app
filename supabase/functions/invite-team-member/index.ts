@@ -3,6 +3,20 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { validateUser, corsHeaders } from "../_shared/auth.ts"
 import { sendEmail } from "../_shared/email.ts"
 
+// Temporary invite password from a cryptographically secure source (no ambiguous characters).
+// Rejection sampling avoids bias toward the first characters of the alphabet.
+const PW_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+function makeTempPassword(length = 14): string {
+  const limit = 256 - (256 % PW_CHARS.length)
+  let out = ''
+  while (out.length < length) {
+    for (const b of crypto.getRandomValues(new Uint8Array(length * 2))) {
+      if (b < limit && out.length < length) out += PW_CHARS[b % PW_CHARS.length]
+    }
+  }
+  return out + 'A1!'
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders })
 
@@ -63,7 +77,7 @@ Deno.serve(async (req) => {
       }
     }
 
-    const tempPassword = Math.random().toString(36).slice(-10) + 'A1!'
+    const tempPassword = makeTempPassword()
 
     // Step 1: create auth user
     const authRes = await fetch(`${supabaseUrl}/auth/v1/admin/users`, {
