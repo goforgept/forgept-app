@@ -57,7 +57,7 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
   }
 
   const fetchClients = async (prof) => {
-    const { data } = await supabase.from('clients').select('id, company, contact_name').eq('org_id', prof.org_id).order('company')
+    const { data } = await supabase.from('clients').select('id, company, client_name').eq('org_id', prof.org_id).order('company')
     setClients(data || [])
   }
 
@@ -97,7 +97,7 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
     }).select('*, proposals(proposal_name, company, client_name, client_email)').single()
     if (insertErr) { alert('Error creating contract: ' + insertErr.message); setSavingNew(false); return }
     // Attach client info for display (no proposal)
-    const display = { ...data, proposals: { company: client?.company, client_name: client?.contact_name, proposal_name: null, client_email: null } }
+    const display = { ...data, proposals: { company: client?.company, client_name: client?.client_name, proposal_name: null, client_email: null } }
     setContracts(prev => [display, ...prev])
     setSavingNew(false)
     setShowNewModal(false)
@@ -670,7 +670,7 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
                       >
                         <td className="px-5 py-4">
                           <p className="text-fp-text text-sm font-medium">{getContractCompany(c)}</p>
-                          <p className="text-fp-muted text-xs">{c.proposals?.client_name || clients.find(cl => cl.id === c.client_id)?.contact_name || ''}</p>
+                          <p className="text-fp-muted text-xs">{c.proposals?.client_name || clients.find(cl => cl.id === c.client_id)?.client_name || ''}</p>
                         </td>
                         <td className="px-5 py-4">
                           <p className="text-fp-text text-sm">{c.name || '—'}</p>
@@ -919,7 +919,7 @@ export default function Contracts({ isAdmin, featureProposals, featureCRM, featu
                 <select value={newForm.client_id} onChange={e => setNewForm(p => ({ ...p, client_id: e.target.value }))}
                   className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand">
                   <option value="">— Select client —</option>
-                  {clients.map(c => <option key={c.id} value={c.id}>{c.company}{c.contact_name ? ` · ${c.contact_name}` : ''}</option>)}
+                  {clients.map(c => <option key={c.id} value={c.id}>{c.company}{c.client_name ? ` · ${c.client_name}` : ''}</option>)}
                 </select>
               </div>
               <div className="grid grid-cols-2 gap-3">

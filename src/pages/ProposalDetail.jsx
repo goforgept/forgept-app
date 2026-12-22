@@ -1011,7 +1011,9 @@ export default function ProposalDetail({ isAdmin }) {
     if (!file) return
     setUploadingSignedPDF(true)
     try {
-      const fileName = `${id}/uploaded-signed-${Date.now()}.pdf`
+      if (!proposal?.org_id) throw new Error('Proposal not loaded yet')
+      // Storage only accepts paths inside the company's folder
+      const fileName = `${proposal.org_id}/${id}/uploaded-signed-${Date.now()}.pdf`
       const { uploadToR2, BUCKETS } = await import('../r2')
       await uploadToR2(fileName, file, 'application/pdf', BUCKETS.DOCUMENTS)
       await supabase.from('proposals').update({ signed_pdf_url: fileName }).eq('id', id)

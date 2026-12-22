@@ -658,7 +658,7 @@ export default function InvoiceDetail({ isAdmin, featureProposals = true, featur
                 </select>
               </div>
               <div className="flex items-center gap-2 mt-0.5">
-                <p className="text-fp-muted">{invoice.proposals?.company || ticketClient?.clients?.company || invoice.clients?.company || <span className="italic">No customer set</span>}{(invoice.proposals?.client_name || ticketClient?.clients?.client_name || invoice.clients?.contact_name) ? ` · ${invoice.proposals?.client_name || ticketClient?.clients?.client_name || invoice.clients?.contact_name}` : ''}</p>
+                <p className="text-fp-muted">{invoice.proposals?.company || ticketClient?.clients?.company || invoice.clients?.company || <span className="italic">No customer set</span>}{(invoice.proposals?.client_name || ticketClient?.clients?.client_name || invoice.clients?.client_name) ? ` · ${invoice.proposals?.client_name || ticketClient?.clients?.client_name || invoice.clients?.client_name}` : ''}</p>
                 {canWrite('invoices') && <button onClick={openBillToModal} className="text-[#C8622A] text-xs hover:text-fp-text transition-colors">Change</button>}
               </div>
               <p className="text-fp-muted text-xs mt-0.5">{invoice.proposals?.proposal_name || ticketClient?.title}</p>

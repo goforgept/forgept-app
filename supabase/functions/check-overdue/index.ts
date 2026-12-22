@@ -150,7 +150,7 @@ Deno.serve(async (req) => {
     // ── 4. EXPIRED QUOTES ─────────────────────────────────────────────────
     const { data: expiredQuotes } = await supabase
       .from('proposals')
-      .select('id, quote_number, proposal_name, company, client_name, org_id, assigned_to, rep_name, quote_expires_at')
+      .select('id, quote_number, proposal_name, company, client_name, org_id, rep_name, quote_expires_at')
       .eq('status', 'Sent')
       .not('quote_expires_at', 'is', null)
 
