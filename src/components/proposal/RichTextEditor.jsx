@@ -170,9 +170,9 @@ export const htmlToPlain = (html) => {
     .replace(/<\/[ou]l>/gi, '\n')
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&') // last, so "&amp;lt;" becomes the text "&lt;", not "<"
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
