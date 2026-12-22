@@ -15,6 +15,9 @@ const NOTIFICATION_TYPES = [
   { type: 'followup_preview',   label: 'Follow-up sends tomorrow', icon: '📨' },
   { type: 'followup_sent',      label: 'Follow-up sent',           icon: '📤' },
   { type: 'followup_failed',    label: 'Follow-up not sent',       icon: '⚠️' },
+  { type: 'deal_team_added',    label: 'Added to a deal team',     icon: '👥' },
+  { type: 'deal_stage',         label: 'Deal stage changed',       icon: '📊' },
+  { type: 'deal_won_lost',      label: 'Deal won or lost',         icon: '🏁' },
 ]
 
 function loadMuted() {

@@ -31,6 +31,17 @@ const faqs = [
     ]
   },
   {
+    category: 'Deal Teams',
+    items: [
+      { q: 'How do I add a Sales Engineer or another teammate to a deal?', a: 'Open the proposal and click Deal team at the top. Choose a person and a role (for example Sales Engineer), then click Add. They get an email and a bell notification, and an activity entry records who added them.' },
+      { q: 'What can deal team members do?', a: 'Everyone on the deal team can view and edit the deal, the same as the owner. They also get a bell notification when the deal moves to a new stage or is won or lost (except for changes they make themselves).' },
+      { q: 'Where do team members see their deals?', a: 'Deals you are on the team for show up on Proposals and Pipeline alongside your own, even if your role only shows your own deals. Use the Anyone on deal filter to see every deal a specific person owns or is on — for example a Sales Engineer’s workload.' },
+      { q: 'How do I change the list of roles?', a: 'Admins go to Settings → Team and scroll to Deal team roles. Add, reorder or remove roles; the defaults are Sales Engineer, Project Manager, Estimator and Co-rep. Removing a role doesn’t change deals that already use it.' },
+      { q: 'Does the deal team carry over to the job?', a: 'Yes. The job page shows the deal team under the job summary. Assigning a PM on the job adds them to the deal team as Project Manager if they don’t already have a role.' },
+      { q: 'Do team members get sales credit?', a: 'Not yet. The deal owner (rep) still gets the credit in reports and Sales KPIs. Roles are saved so per-role targets can be added later.' },
+    ]
+  },
+  {
     category: 'Pipeline & Forecast',
     items: [
       { q: 'What is the Pipeline view?', a: 'The Pipeline is a drag-and-drop Kanban board that shows all your proposals grouped by CRM stage (Lead, Contacted, Proposal Sent, Negotiating, Won, Lost). Drag any card to move it to a new stage. You can also change the stage directly from the proposal detail page using the stage dropdown in the header.' },

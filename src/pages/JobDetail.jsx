@@ -173,7 +173,7 @@ export default function JobDetail({ isAdmin, featureProposals = true, featureCRM
     if (jobData?.proposal_id) {
       const { data: propData } = await supabase
         .from('proposals')
-        .select('id, proposal_name, proposal_value, total_your_cost, total_gross_margin_percent, status, client_email, scope_of_work, labor_items, quote_number')
+        .select('id, proposal_name, proposal_value, total_your_cost, total_gross_margin_percent, status, client_email, scope_of_work, labor_items, quote_number, user_id, collaborator_ids, team_roles')
         .eq('id', jobData.proposal_id)
         .single()
       setProposal(propData)
@@ -403,13 +403,19 @@ export default function JobDetail({ isAdmin, featureProposals = true, featureCRM
     }
   }
 
-  const addToProposalCollaborators = async (userId) => {
+  // Adds someone to the deal team; a role is only set if they don't already have one
+  const addToProposalCollaborators = async (userId, role = null) => {
     if (!proposal?.id || !userId) return
-    const { data: propData } = await supabase.from('proposals').select('collaborator_ids').eq('id', proposal.id).single()
-    const existing = propData?.collaborator_ids || []
-    if (!existing.includes(userId)) {
-      await supabase.from('proposals').update({ collaborator_ids: [...existing, userId] }).eq('id', proposal.id)
-    }
+    const { data: propData } = await supabase.from('proposals').select('user_id, collaborator_ids, team_roles').eq('id', proposal.id).single()
+    if (!propData || propData.user_id === userId) return
+    const existing = propData.collaborator_ids || []
+    const roles = { ...(propData.team_roles || {}) }
+    const needsRole = role && !roles[userId]
+    if (existing.includes(userId) && !needsRole) return
+    if (needsRole) roles[userId] = role
+    const next = existing.includes(userId) ? existing : [...existing, userId]
+    const { error } = await supabase.from('proposals').update({ collaborator_ids: next, team_roles: roles }).eq('id', proposal.id)
+    if (!error) setProposal(prev => prev ? { ...prev, collaborator_ids: next, team_roles: roles } : prev)
   }
 
   const saveJobName = async () => {
@@ -432,7 +438,7 @@ export default function JobDetail({ isAdmin, featureProposals = true, featureCRM
     await supabase.from('jobs').update({ assigned_pm: userId || null }).eq('id', id)
     const pm = orgProfiles.find(p => p.id === userId) || null
     setJob(prev => ({ ...prev, assigned_pm: userId, profiles: pm }))
-    if (userId) await addToProposalCollaborators(userId)
+    if (userId) await addToProposalCollaborators(userId, 'Project Manager')
   }
 
   const assignTech = async (userId) => {
@@ -1687,6 +1693,21 @@ export default function JobDetail({ isAdmin, featureProposals = true, featureCRM
             </div>
           )}
 
+          {proposal && (proposal.collaborator_ids || []).length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap mb-3">
+              <span className="text-fp-muted text-xs">Deal team:</span>
+              {[proposal.user_id, ...(proposal.collaborator_ids || [])].map((pid, i) => {
+                const person = orgProfiles.find(p => p.id === pid)
+                if (!person) return null
+                const role = i === 0 ? 'Rep' : proposal.team_roles?.[pid]
+                return (
+                  <span key={pid} className="bg-fp-inset border border-fp-border text-fp-text text-xs px-2 py-0.5 rounded-full">
+                    {person.full_name}{role && <span className="text-fp-muted"> · {role}</span>}
+                  </span>
+                )
+              })}
+            </div>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
             <div className="bg-fp-inset rounded-lg p-3">
               <p className="text-fp-muted text-xs mb-1">Contract Value</p>

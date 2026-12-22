@@ -4,6 +4,7 @@ import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
 import { usePermissions } from '../hooks/usePermissions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER, BulkTagBar } from '../components/tags/tags'
+import { isOnDeal, mineOrTeamFilter } from '../lib/dealTeam'
 import { stageOf, stageProbability, closeDateStatus, closingThisMonth } from '../lib/pipeline'
 import MarginOrMsrp from '../components/MarginOrMsrp'
 
@@ -22,6 +23,8 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
   const [sortBy, setSortBy] = useState('newest')
   const [clientTypeFilter, setClientTypeFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState(EMPTY_TAG_FILTER)
+  const [teamFilter, setTeamFilter] = useState('')
+  const [teamPeople, setTeamPeople] = useState([])
   const tagApi = useTags(['client', 'proposal'])
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState(() => new Set())
@@ -71,17 +74,20 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
 
     let proposalsQuery = supabase
       .from('proposals')
-      .select('id,proposal_name,company,client_name,client_id,rep_name,rep_email,industry,status,close_date,proposal_value,subtotal_value,total_gross_margin_percent,msrp_total,created_at,updated_at,sent_at,org_id,user_id,quote_number,archived_at,revision_number,is_current_revision,original_proposal_id,pipeline_stage_id')
+      .select('id,proposal_name,company,client_name,client_id,rep_name,rep_email,industry,status,close_date,proposal_value,subtotal_value,total_gross_margin_percent,msrp_total,created_at,updated_at,sent_at,org_id,user_id,collaborator_ids,team_roles,quote_number,archived_at,revision_number,is_current_revision,original_proposal_id,pipeline_stage_id')
       .eq('org_id', profile.org_id)
       .eq('is_current_revision', true)
       .order('created_at', { ascending: false })
-    if (scope('proposals') === 'own') proposalsQuery = proposalsQuery.eq('user_id', profile.id)
+    // "Own" includes deals you're on the team for
+    if (scope('proposals') === 'own') proposalsQuery = proposalsQuery.or(mineOrTeamFilter(profile.id))
 
-    const [{ data, error }, { data: clientRows }, { data: stageRows }] = await Promise.all([
+    const [{ data, error }, { data: clientRows }, { data: stageRows }, { data: people }] = await Promise.all([
       proposalsQuery,
       supabase.from('clients').select('id,client_type').eq('org_id', profile.org_id),
       supabase.from('pipeline_stages').select('id, name, probability, position').eq('org_id', profile.org_id).order('position'),
+      supabase.from('profiles').select('id, full_name').eq('org_id', profile.org_id).order('full_name'),
     ])
+    setTeamPeople(people || [])
     setStages(stageRows || [])
 
     // Build a quick id→client_type map; safe if client_type column doesn't exist yet
@@ -150,6 +156,7 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
       return (p._clientType || 'commercial') === clientTypeFilter
     })
     .filter(p => matchTagFilter([...(tagApi.links.proposal[p.id] || []), ...(p.client_id ? (tagApi.links.client[p.client_id] || []) : [])], tagFilter))
+    .filter(p => !teamFilter || isOnDeal(p, teamFilter))
     .filter(p => {
       if (!search) return true
       const s = search.toLowerCase()
@@ -285,6 +292,18 @@ export default function Proposals({ isAdmin, featureProposals = true, featureCRM
               <option value="value">Highest Value</option>
             </select>
             <TagFilter tags={tagApi.tags} value={tagFilter} onChange={setTagFilter} />
+            {teamPeople.length > 1 && (
+              <select
+                id="proposals-team-filter"
+                aria-label="Team member"
+                value={teamFilter}
+                onChange={e => setTeamFilter(e.target.value)}
+                className="bg-fp-card text-fp-muted border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand max-w-[11rem]"
+              >
+                <option value="">Anyone on deal</option>
+                {teamPeople.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+              </select>
+            )}
           </div>
           {!showArchived && (
             <div className="flex gap-2">

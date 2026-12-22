@@ -159,15 +159,25 @@ export default function ProposalHeader({
             )}
           </div>
 
-          {/* Collaborators */}
+          {/* Deal team */}
           {collaborators.length > 0 && (
-            <div className="flex items-center gap-1.5 mt-1.5 px-1">
-              <span className="text-fp-muted text-xs">Shared:</span>
+            <button type="button" onClick={() => setShowShareModal(true)} className="flex items-center gap-1.5 mt-1.5 px-1 flex-wrap text-left" aria-label="Open deal team">
+              <span className="text-fp-muted text-xs">Team:</span>
               {collaborators.map(cid => {
                 const cp = orgProfiles.find(p => p.id === cid)
-                return cp ? <span key={cid} className="bg-fp-brand/20 text-fp-brand text-xs px-1.5 py-0.5 rounded">{cp.full_name}</span> : null
+                if (!cp) return null
+                const role = proposal?.team_roles?.[cid]
+                return (
+                  <span key={cid} className="inline-flex items-center gap-1 bg-fp-inset border border-fp-border text-fp-text text-xs pl-0.5 pr-2 py-0.5 rounded-full">
+                    <span className="w-5 h-5 rounded-full bg-fp-card border border-fp-border flex items-center justify-center text-[9px] font-semibold">
+                      {(cp.full_name || '?').split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()}
+                    </span>
+                    {cp.full_name}
+                    {role && <span className="text-fp-muted">· {role}</span>}
+                  </span>
+                )
               })}
-            </div>
+            </button>
           )}
         </div>
 
@@ -200,9 +210,9 @@ export default function ProposalHeader({
             <button onClick={() => setShowShareModal(true)}
               className="bg-fp-inset text-fp-muted hover:text-fp-text px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-fp-border transition-colors flex items-center gap-1">
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                <path d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"/>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z"/>
               </svg>
-              Share{collaborators.length > 0 ? ` (${collaborators.length})` : ''}
+              Deal team{collaborators.length > 0 ? ` (${collaborators.length + 1})` : ''}
             </button>
 
             {menuItems.length > 0 && (

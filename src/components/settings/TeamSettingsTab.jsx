@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import DealTeamRolesSection from './DealTeamRolesSection'
 import GoalsTab from './GoalsTab'
 import { supabase } from '../../supabase'
 import { PERMISSION_AREAS, SCOPEABLE_AREAS, TECH_DEFAULT_PERMISSIONS } from '../../hooks/usePermissions'
@@ -964,6 +965,8 @@ export default function TeamSettingsTab({ featureDesignerOnly }) {
           })}
         </div>
       )}
+
+      {!featureDesignerOnly && <DealTeamRolesSection orgId={orgId} />}
     </div>
   )
 }

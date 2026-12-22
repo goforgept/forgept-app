@@ -17,7 +17,8 @@ import DrawingToolSummary from '../components/drawing/DrawingToolSummary'
 import ActivityTimeline from '../components/ActivityTimeline'
 import DeleteProposalModal from '../components/proposal/DeleteProposalModal'
 import DuplicateProposalModal from '../components/proposal/DuplicateProposalModal'
-import ShareModal from '../components/proposal/ShareModal'
+import DealTeamModal from '../components/proposal/DealTeamModal'
+import { loadDealRoles, teamOf } from '../lib/dealTeam'
 import SaveTemplateModal from '../components/proposal/SaveTemplateModal'
 import SendProposalModal from '../components/proposal/SendProposalModal'
 import PricingOptionsModal from '../components/proposal/PricingOptionsModal'
@@ -109,7 +110,7 @@ export default function ProposalDetail({ isAdmin }) {
   const [collaborators, setCollaborators] = useState([])
   const [showShareModal, setShowShareModal] = useState(false)
   const [orgProfiles, setOrgProfiles] = useState([])
-  const [sharingProposal, setSharingProposal] = useState(false)
+  const [dealRoles, setDealRoles] = useState([])
   const [clientAddress, setClientAddress] = useState('')
   const [locationName, setLocationName] = useState('')
   const [showOrderModal, setShowOrderModal] = useState(false)
@@ -294,8 +295,9 @@ export default function ProposalDetail({ isAdmin }) {
     if (!profile?.org_id) return
     supabase.from('organizations').select('qbo_connected').eq('id', profile.org_id).single()
       .then(({ data }) => setQboConnected(data?.qbo_connected || false))
-    supabase.from('profiles').select('id, full_name, email').eq('org_id', profile.org_id)
+    supabase.from('profiles').select('id, full_name, email, deactivated_at').eq('org_id', profile.org_id)
       .then(({ data }) => setOrgProfiles(data || []))
+    loadDealRoles(profile.org_id).then(setDealRoles)
     supabase.from('pipeline_stages').select('id, name, color, position, probability').eq('org_id', profile.org_id).order('position')
       .then(({ data }) => setPipelineStages(data || []))
   }, [profile?.org_id])
@@ -311,7 +313,7 @@ export default function ProposalDetail({ isAdmin }) {
   const fetchProposal = async () => {
     const { data } = await supabase
       .from('proposals')
-      .select('id,proposal_name,company,client_name,client_email,client_id,contact_id,rep_name,rep_email,rep_phone,rep_title,industry,status,pipeline_stage_id,close_date,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,sent_at,org_id,user_id,collaborator_ids,has_recurring,scope_of_work,job_description,submission_type,quote_number,contract_number,lump_sum_pricing,hide_material_prices,hide_labor_breakdown,lump_sum_labor,show_msrp,show_compliance,show_warranty,warranty_text,warranty_template_id,show_terms,terms_text,tc_font_size,tax_rate,tax_exempt,qbo_invoice_id,location_id,signing_token,signature_name,signature_at,signed_pdf_url,sla_contracts,monitoring_contracts,sla_contract,monitoring_contract,revision_number,original_proposal_id,is_current_revision,archived_at,show_cover_page,disable_auto_updates,disable_followup_emails,quote_expires_at,shipping_fee,shipping_your_cost,shipping_description,msrp_total')
+      .select('id,proposal_name,company,client_name,client_email,client_id,contact_id,rep_name,rep_email,rep_phone,rep_title,industry,status,pipeline_stage_id,close_date,proposal_value,subtotal_value,total_customer_value,total_your_cost,total_gross_margin_dollars,total_gross_margin_percent,labor_items,created_at,sent_at,org_id,user_id,collaborator_ids,team_roles,has_recurring,scope_of_work,job_description,submission_type,quote_number,contract_number,lump_sum_pricing,hide_material_prices,hide_labor_breakdown,lump_sum_labor,show_msrp,show_compliance,show_warranty,warranty_text,warranty_template_id,show_terms,terms_text,tc_font_size,tax_rate,tax_exempt,qbo_invoice_id,location_id,signing_token,signature_name,signature_at,signed_pdf_url,sla_contracts,monitoring_contracts,sla_contract,monitoring_contract,revision_number,original_proposal_id,is_current_revision,archived_at,show_cover_page,disable_auto_updates,disable_followup_emails,quote_expires_at,shipping_fee,shipping_your_cost,shipping_description,msrp_total')
       .eq('id', id)
       .single()
 
@@ -3235,28 +3237,48 @@ export default function ProposalDetail({ isAdmin }) {
     alert(`Template "${templateName}" saved successfully!`)
   }
 
-  const shareProposal = async (profileId) => {
-    setSharingProposal(true)
-    const newCollabs = collaborators.includes(profileId) ? collaborators.filter(id => id !== profileId) : [...collaborators, profileId]
-    await supabase.from('proposals').update({ collaborator_ids: newCollabs }).eq('id', id)
-    setCollaborators(newCollabs)
-    setProposal(prev => ({ ...prev, collaborator_ids: newCollabs }))
-    const sharedWithProfile = orgProfiles.find(p => p.id === profileId)
-    if (!collaborators.includes(profileId) && sharedWithProfile) { logActivity(`Deal shared with ${sharedWithProfile.full_name}`) }
-    if (!collaborators.includes(profileId)) {
-      const sharedWith = orgProfiles.find(p => p.id === profileId)
-      if (sharedWith?.email) {
-        try {
-          const { data: { session: currentSession } } = await supabase.auth.refreshSession()
-          await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/send-followup-emails', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${currentSession?.access_token}` },
-            body: JSON.stringify({ type: 'share_notification', toEmail: sharedWith.email, toName: sharedWith.full_name, fromName: profile?.full_name || 'A teammate', proposalName: proposal?.proposal_name, proposalId: id })
-          })
-        } catch (e) { console.error('Share notification error:', e) }
-      }
+  // Deal team: membership in collaborator_ids (keeps edit access), roles in team_roles
+  const saveTeam = async (nextIds, nextRoles) => {
+    const { error } = await supabase.from('proposals').update({ collaborator_ids: nextIds, team_roles: nextRoles }).eq('id', id)
+    if (error) { alert('Couldn’t update the deal team. Try again.'); return false }
+    setCollaborators(nextIds)
+    setProposal(prev => ({ ...prev, collaborator_ids: nextIds, team_roles: nextRoles }))
+    return true
+  }
+
+  const addTeamMember = async (profileId, role) => {
+    if (collaborators.includes(profileId)) return
+    const nextRoles = { ...(proposal?.team_roles || {}) }
+    if (role) nextRoles[profileId] = role; else delete nextRoles[profileId]
+    if (!(await saveTeam([...collaborators, profileId], nextRoles))) return
+    const member = orgProfiles.find(p => p.id === profileId)
+    logActivity(`Added ${member?.full_name || 'a teammate'} to the deal team${role ? ` as ${role}` : ''}`)
+    if (member?.email) {
+      try {
+        const { data: { session: currentSession } } = await supabase.auth.refreshSession()
+        await fetch('https://qxypaepvmtmkhbssedki.supabase.co/functions/v1/send-followup-emails', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${currentSession?.access_token}` },
+          body: JSON.stringify({ type: 'share_notification', toEmail: member.email, toName: member.full_name, fromName: profile?.full_name || 'A teammate', proposalName: proposal?.proposal_name, proposalId: id })
+        })
+      } catch (e) { console.error('Deal team email error:', e) }
     }
-    setSharingProposal(false)
+  }
+
+  const removeTeamMember = async (profileId) => {
+    const nextRoles = { ...(proposal?.team_roles || {}) }
+    delete nextRoles[profileId]
+    if (!(await saveTeam(collaborators.filter(c => c !== profileId), nextRoles))) return
+    const member = orgProfiles.find(p => p.id === profileId)
+    logActivity(`Removed ${member?.full_name || 'a teammate'} from the deal team`)
+  }
+
+  const changeTeamRole = async (profileId, role) => {
+    const nextRoles = { ...(proposal?.team_roles || {}) }
+    if (role) nextRoles[profileId] = role; else delete nextRoles[profileId]
+    if (!(await saveTeam(collaborators, nextRoles))) return
+    const member = orgProfiles.find(p => p.id === profileId)
+    logActivity(role ? `${member?.full_name || 'Teammate'} is now ${role} on this deal` : `Cleared ${member?.full_name || 'teammate'}’s deal role`)
   }
 
   const toggleRecurring = async (itemId, currentValue) => {
@@ -4915,7 +4937,19 @@ const analyzeDrawing = async () => {
 
       {showRenewalModal && <RenewalDateModal pendingRenewalItems={pendingRenewalItems} pendingRenewalDates={pendingRenewalDates} setPendingRenewalDates={setPendingRenewalDates} savingRenewal={savingRenewal} onSave={saveRenewalModalDates} onClose={() => setShowRenewalModal(false)} />}
 
-      {showShareModal && <ShareModal orgProfiles={orgProfiles} profile={profile} collaborators={collaborators} onShare={shareProposal} onClose={() => setShowShareModal(false)} />}
+      {showShareModal && (
+        <DealTeamModal
+          orgProfiles={orgProfiles}
+          ownerId={proposal?.user_id}
+          team={teamOf(proposal)}
+          roles={dealRoles}
+          canEdit={canEdit}
+          onAdd={addTeamMember}
+          onRemove={removeTeamMember}
+          onRoleChange={changeTeamRole}
+          onClose={() => setShowShareModal(false)}
+        />
+      )}
 
       {showSaveTemplateModal && <SaveTemplateModal lineItems={lineItems} laborItems={laborItems} templateName={templateName} setTemplateName={setTemplateName} savingTemplate={savingTemplate} onSave={saveAsTemplate} onClose={() => { setShowSaveTemplateModal(false); setTemplateName('') }} />}
 

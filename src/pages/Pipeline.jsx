@@ -10,6 +10,7 @@ import { ensureOrderForWon } from '../lib/wonOrder'
 import MarginOrMsrp from '../components/MarginOrMsrp'
 import { regionMemberIds } from '../lib/regions'
 import { useTags, TagList, TagFilter, matchTagFilter, EMPTY_TAG_FILTER } from '../components/tags/tags'
+import { isOnDeal, mineOrTeamFilter } from '../lib/dealTeam'
 
 const DEFAULT_STAGES = [
   { name: 'Lead',                  color: '#8A9AB0', probability: 10,  definition: 'Potential opportunity identified' },
@@ -36,6 +37,8 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
   const [dateRange, setDateRange] = useState(0)
   const [clientTypeFilter, setClientTypeFilter] = useState('all')
   const [tagFilter, setTagFilter] = useState(EMPTY_TAG_FILTER)
+  const [teamFilter, setTeamFilter] = useState('')
+  const [teamPeople, setTeamPeople] = useState([])
   const tagApi = useTags(['client', 'proposal'])
   const navigate = useNavigate()
   const { canWrite, scope } = usePermissions()
@@ -83,18 +86,20 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
     }
 
     let proposalsQuery = supabase.from('proposals').select('*').eq('org_id', profile.org_id).eq('is_current_revision', true).order('created_at', { ascending: false })
-    if (scope('pipeline') === 'own') proposalsQuery = proposalsQuery.eq('user_id', profile.id)
+    if (scope('pipeline') === 'own') proposalsQuery = proposalsQuery.or(mineOrTeamFilter(profile.id))
     else {
-      // Regional managers: only deals owned by people in their region
+      // Regional managers: deals owned in their region, plus deals they're on the team for
       const regionIds = await regionMemberIds(me)
-      if (regionIds) proposalsQuery = proposalsQuery.in('user_id', [...regionIds])
+      if (regionIds) proposalsQuery = proposalsQuery.or(`user_id.in.(${[...regionIds].join(',')}),collaborator_ids.cs.{${profile.id}}`)
       setRegionOnly(!!regionIds)
     }
 
-    const [proposalsRes, clientsRes] = await Promise.all([
+    const [proposalsRes, clientsRes, peopleRes] = await Promise.all([
       proposalsQuery,
-      supabase.from('clients').select('id, company, client_type, first_name, last_name').eq('org_id', profile.org_id)
+      supabase.from('clients').select('id, company, client_type, first_name, last_name').eq('org_id', profile.org_id),
+      supabase.from('profiles').select('id, full_name').eq('org_id', profile.org_id).order('full_name'),
     ])
+    setTeamPeople(peopleRes.data || [])
 
     setStages(stageData)
     setProposals(proposalsRes.data || [])
@@ -111,6 +116,7 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
     ? proposals.filter(p => p.created_at >= dateThreshold)
     : proposals
   ).filter(p => matchTagFilter(dealTagIds(p), tagFilter))
+    .filter(p => !teamFilter || isOnDeal(p, teamFilter))
 
   const clientMap = Object.fromEntries((clients || []).map(c => [c.id, c]))
 
@@ -249,6 +255,13 @@ export default function Pipeline({ isAdmin, featureProposals = true, featureCRM 
               <option value="residential">Residential</option>
             </select>
             <TagFilter tags={tagApi.tags} value={tagFilter} onChange={setTagFilter} />
+            {teamPeople.length > 1 && (
+              <select id="pipeline-team-filter" aria-label="Team member" value={teamFilter} onChange={e => setTeamFilter(e.target.value)}
+                className="bg-fp-card text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand cursor-pointer max-w-[11rem]">
+                <option value="">Anyone on deal</option>
+                {teamPeople.map(p => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+              </select>
+            )}
             <input
               type="text"
               placeholder="Search deals..."
