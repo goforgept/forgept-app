@@ -83,6 +83,7 @@
     },
     "readdir-glob": {
       "minimatch": "^11.0.12"
-    }
+    },
+    "plist": "^5.2.2"
   }
 }
