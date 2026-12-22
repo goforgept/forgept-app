@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { lineDiscount, termLabel } from '../../lib/pricingTiers'
+import { SpecPart, SpecIcon, SpecTag } from './SpecSheetLink'
+import { useSpecSheets } from '../../hooks/useSpecSheets'
 
 export default function BomSection({
   proposalId,
@@ -77,6 +79,12 @@ export default function BomSection({
   updateShipping,
 }) {
   const [shippingOpen, setShippingOpen] = useState(false)
+  // Spec sheet links for every part number on screen (saved items, lines being edited, search results)
+  const specFor = useSpecSheets(proposal?.org_id, [
+    ...(lineItems || []).map(l => l.part_number_sku),
+    ...(editingBOM ? (editLines || []).map(l => l.part_number_sku) : []),
+    ...(libraryResults || []).map(p => p.part_number),
+  ])
   const [shippingFields, setShippingFields] = useState({ description: 'Shipping & Handling', cost: '', markup: String(defaultMarkup || 35), price: '' })
 
   useEffect(() => {
@@ -218,6 +226,7 @@ export default function BomSection({
                               <div className="flex items-center gap-2 mt-0.5 flex-wrap">
                                 {prod.manufacturer && <span className="text-fp-muted text-xs">{prod.manufacturer}</span>}
                                 {prod.part_number && <span className="text-fp-muted text-xs font-mono bg-fp-inset px-1.5 py-0.5 rounded">{prod.part_number}</span>}
+                                <SpecTag url={prod.part_number ? specFor(prod.part_number) : null} />
                                 {prod.category && <span className="text-fp-muted text-xs">{prod.category}</span>}
                                 {prod._fromCatalog && <span className="text-xs px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400">{prod._catalogLabel}</span>}
                               </div>
@@ -548,7 +557,7 @@ export default function BomSection({
                               <p className="text-fp-text text-sm font-semibold">{item.item_name}</p>
                               <div className="flex flex-wrap gap-x-3 gap-y-0.5 mt-0.5">
                                 {item.manufacturer && <span className="text-fp-muted text-xs">{item.manufacturer}</span>}
-                                {item.part_number_sku && <span className="text-fp-muted text-xs font-mono">{item.part_number_sku}</span>}
+                                {item.part_number_sku && <SpecPart partNumber={item.part_number_sku} url={specFor(item.part_number_sku)} className="text-fp-muted text-xs font-mono" />}
                                 {item.category && <span className="text-fp-muted text-xs">{item.category}</span>}
                                 {item.vendor && <span className="text-fp-muted text-xs">{item.vendor}</span>}
                               </div>
@@ -654,7 +663,7 @@ export default function BomSection({
                               </td>
                               <td className="text-fp-text py-3 pr-4">{item.item_name}</td>
                               {col('mfr') && <td className="text-fp-muted py-3 pr-4">{item.manufacturer || '—'}</td>}
-                              {col('part_number') && <td className="text-fp-muted py-3 pr-4">{item.part_number_sku || '—'}</td>}
+                              {col('part_number') && <td className="text-fp-muted py-3 pr-4">{item.part_number_sku ? <SpecPart partNumber={item.part_number_sku} url={specFor(item.part_number_sku)} /> : '—'}</td>}
                               {col('category') && <td className="text-fp-muted py-3 pr-4">{item.category}</td>}
                               {col('vendor') && <td className="text-fp-muted py-3 pr-4">{item.vendor}</td>}
                               <td className="text-fp-text py-3 pr-4 text-right">{item.quantity}</td>
@@ -1070,7 +1079,10 @@ export default function BomSection({
                           {/* Mfr + Part # */}
                           <div className="grid grid-cols-2 gap-2">
                             <input type="text" placeholder="Manufacturer" value={line.manufacturer || ''} onChange={e => onUpdateEditLine(i, 'manufacturer', e.target.value)} className={inputCls} />
-                            <input type="text" placeholder="Part #" value={line.part_number_sku || ''} onChange={e => onUpdateEditLine(i, 'part_number_sku', e.target.value)} className={inputCls} />
+                            <div className="flex items-center gap-1">
+                              <input type="text" placeholder="Part #" value={line.part_number_sku || ''} onChange={e => onUpdateEditLine(i, 'part_number_sku', e.target.value)} className={inputCls} />
+                              <SpecIcon url={specFor(line.part_number_sku)} />
+                            </div>
                           </div>
                           {/* Qty + Unit + Category */}
                           <div className="grid grid-cols-3 gap-2">
@@ -1253,8 +1265,11 @@ export default function BomSection({
                               </td>
                               {[['item_name','text','Item name'],['manufacturer','text','Manufacturer'],['part_number_sku','text','Part #'],['quantity','number','Qty']].map(([field,type,placeholder]) => (
                                 <td key={field} className="pr-2 py-1">
-                                  <input type={type} placeholder={placeholder} value={line[field] || ''} onChange={e => onUpdateEditLine(i, field, e.target.value)}
-                                    className="w-full bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
+                                  <div className="flex items-center gap-0.5">
+                                    <input type={type} placeholder={placeholder} value={line[field] || ''} onChange={e => onUpdateEditLine(i, field, e.target.value)}
+                                      className="w-full bg-fp-inset text-fp-text border border-fp-border rounded px-2 py-1 text-xs focus:outline-none focus:border-fp-brand" />
+                                    {field === 'part_number_sku' && <SpecIcon url={specFor(line.part_number_sku)} />}
+                                  </div>
                                 </td>
                               ))}
                               <td className="pr-2 py-1">
