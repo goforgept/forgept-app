@@ -1155,7 +1155,7 @@ TASKS: CRM tasks with due dates, linked to clients/proposals. Daily reminders vi
 
 CONTRACTS: Track service agreements and maintenance contracts. Alert on expiring contracts. Recurring Items tab shows items set for auto-invoicing.
 
-DESIGNER: Floor plan design tool — upload drawings, place security/AV symbols, assign products from catalog. Approve & Push to BOM writes all devices + labor to the proposal automatically.
+DESIGNER: Floor plan design tool — upload drawings, place security/AV symbols, assign products from catalog. Approve & Push to BOM writes all devices + labor to the proposal automatically. Undo/redo on the drawing: Ctrl+Z / Ctrl+Y (⌘Z / ⇧⌘Z on Mac) or the arrows next to zoom — covers placing, moving, rotating, deleting devices (restores components and cable links), cable runs, pathways and markups; up to 50 steps per sheet, resets on sheet switch, off while offline; side-panel edits are not included.
 
 PRODUCT LIBRARY: Org-wide product catalog. Import from Excel or QuickBooks. Used in proposals and Designer placements.
 

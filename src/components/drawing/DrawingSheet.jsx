@@ -9,6 +9,12 @@ import {
   cachePlacementsForSheet, getCachedPlacementsForSheet, getPendingPlacements,
   enqueueOp, cancelOp, updateQueuedOp,
 } from '../../offline/designerOffline'
+import {
+  useDrawingHistory, PLACEMENT_SELECT,
+  removePlacementsForHistory, restorePlacements, insertRows, deleteRows, applyChanges,
+} from './drawingHistory'
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '')
 
 const LABEL_PREFIXES = {
   'Dome Camera':             'CAM',
@@ -745,6 +751,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
       const placement = await createPlacement(symbol, x, y, sheetIdRef.current)
       if (placement) {
         setPlacements(prev => [...prev, placement])
+        recordPlacementsAdded([placement])
         setSelectedId(placement.id)
         onPlacementSelect?.(placement)
         onPlacementChange?.()
@@ -777,7 +784,9 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
 
         // Delete selected cable — then stop
         if (selectedCable) {
+          const delRun = cableRunsRef.current.find(r => r.id === selectedCable)
           await supabase.from('cable_runs').delete().eq('id', selectedCable)
+          if (delRun) histRef.current.recordRowsDeleted('cable_runs', setCableRuns, [delRun], 'delete cable run')
           setCableRuns(prev => prev.filter(r => r.id !== selectedCable))
           setSelectedCable(null)
           return
@@ -785,7 +794,9 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
 
         // Delete selected pathway — then stop
         if (selectedPathwayId) {
+          const delPw = pathwaysRef.current.find(p => p.id === selectedPathwayId)
           await supabase.from('drawing_pathways').delete().eq('id', selectedPathwayId)
+          if (delPw) histRef.current.recordRowsDeleted('drawing_pathways', setPathways, [delPw], 'delete pathway')
           setPathways(prev => prev.filter(p => p.id !== selectedPathwayId))
           setSelectedPathwayId(null)
           onPathwaySelect?.(null)
@@ -795,8 +806,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
 
       // Delete selected annotation
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedAnnotationId && !isInput) {
+        const delAnn = annotations.find(a => a.id === selectedAnnotationId)
         await supabase.from('drawing_annotations').delete().eq('id', selectedAnnotationId)
         setAnnotations(prev => prev.filter(a => a.id !== selectedAnnotationId))
+        if (delAnn) histRef.current.recordRowsDeleted('drawing_annotations', setAnnotations, [delAnn], `delete ${delAnn.annotation_type}`)
         setSelectedAnnotationId(null)
         return
       }
@@ -804,12 +817,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
       // Delete selected placement
       if ((e.key === 'Delete' || e.key === 'Backspace') && !isInput) {
         if (selectedIds.size > 0) {
-          for (const id of selectedIds) { await deletePlacement(id) }
-          setPlacements(prev => prev.filter(p => !selectedIds.has(p.id)))
+          await deletePlacementsUndoable([...selectedIds])
           setSelectedIds(new Set())
         } else if (selectedId) {
-          await deletePlacement(selectedId)
-          setPlacements(prev => prev.filter(p => p.id !== selectedId))
+          await deletePlacementsUndoable([selectedId])
           setSelectedId(null)
         }
         onPlacementSelect?.(null)
@@ -880,6 +891,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
             )
           }
           setPlacements(prev => [...prev, data])
+            recordPlacementsAdded([data], 'paste')
           setSelectedId(data.id)
           onPlacementSelect?.(data)
           onPlacementChange?.()
@@ -902,7 +914,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [selectedCable, selectedPathwayId, selectedId, selectedAnnotationId, copiedPlacement, cableMode, pathwayMode, placements, editingPathwayId])
+  }, [selectedCable, selectedPathwayId, selectedId, selectedAnnotationId, copiedPlacement, cableMode, pathwayMode, placements, editingPathwayId, isOnline, annotations, selectedIds])
 
   // Global drag-state cleanup — fires when mouse is released anywhere outside the canvas,
   // or when the window loses focus (Alt+Tab on Windows). Without this, isPanning stays
@@ -944,11 +956,15 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
 
   useEffect(() => {
     if (!deletedCableId) return
+    const delRun = cableRunsRef.current.find(r => r.id === deletedCableId)
+    if (delRun) histRef.current.recordRowsDeleted('cable_runs', setCableRuns, [delRun], 'delete cable run')
     setCableRuns(prev => prev.filter(r => r.id !== deletedCableId))
   }, [deletedCableId])
 
   useEffect(() => {
     if (!deletedPathwayId) return
+    const delPw = pathwaysRef.current.find(p => p.id === deletedPathwayId)
+    if (delPw) histRef.current.recordRowsDeleted('drawing_pathways', setPathways, [delPw], 'delete pathway')
     setPathways(prev => prev.filter(p => p.id !== deletedPathwayId))
     setSelectedPathwayId(null)
   }, [deletedPathwayId])
@@ -1083,7 +1099,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
             points:           [start, norm],
             color:            annotationColorRef.current,
           }).select().single()
-          if (data) setAnnotations(prev => [...prev, data])
+          if (data) {
+            setAnnotations(prev => [...prev, data])
+            histRef.current.recordRowsAdded('drawing_annotations', setAnnotations, [data], `add ${data.annotation_type}`)
+          }
         }
       }
       setAnnotationStart(null)
@@ -1216,7 +1235,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
             points:           [start, norm],
             color:            annotationColorRef.current,
           }).select().single()
-          if (data) setAnnotations(prev => [...prev, data])
+          if (data) {
+            setAnnotations(prev => [...prev, data])
+            histRef.current.recordRowsAdded('drawing_annotations', setAnnotations, [data], `add ${data.annotation_type}`)
+          }
         }
       }
       setAnnotationStart(null)
@@ -1246,6 +1268,131 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
   positionRef.current  = position
   scaleRef.current     = scale
   placementsRef.current = placements
+
+  // ── Undo / redo ────────────────────────────────────────────────────────────
+  // Online only: offline edits go through the sync queue, so history is cleared
+  // while offline rather than risk undoing against a queue that hasn't synced.
+  const history = useDrawingHistory()
+  const historyClear = history.clear
+  useEffect(() => { if (!isOnline) historyClear() }, [isOnline, historyClear])
+  const canTrack = (ids) => isOnline && ids.length > 0 && ids.every(id => !String(id).startsWith('PEND_'))
+  const deviceName = (p) => p?.device_address || p?.global_products?.name || 'device'
+  const histCtx = { setPlacements, setCableRuns, sheetId: sheet.id }
+  const fetchRows = async (table, ids, select = '*') => {
+    const { data } = await supabase.from(table).select(select).in('id', ids)
+    return data?.length ? data : null
+  }
+
+  // A device (or several) was just added — undo removes it, redo puts it back.
+  const recordPlacementsAdded = (rows, verb = 'add') => {
+    const ids = rows.map(r => r.id)
+    if (!canTrack(ids)) return
+    let current = rows, links = null
+    history.record({
+      label: rows.length > 1 ? `${verb} ${rows.length} devices` : `${verb} ${deviceName(rows[0])}`,
+      undo: async () => {
+        current = (await fetchRows('drawing_placements', ids, PLACEMENT_SELECT)) || current
+        releaseAddresses(ids)
+        links = await removePlacementsForHistory(ids, histCtx)
+      },
+      redo: async () => { await restorePlacements(current, links, histCtx) },
+    })
+  }
+
+  // Delete devices in a way that can be undone (same ids, components, cable links).
+  const deletePlacementsUndoable = async (ids) => {
+    if (!canTrack(ids)) {
+      for (const id of ids) await deletePlacement(id)
+      const idSet = new Set(ids)
+      setPlacements(prev => prev.filter(p => !idSet.has(p.id)))
+      return
+    }
+    let current = placementsRef.current.filter(p => ids.includes(p.id))
+    current = (await fetchRows('drawing_placements', ids, PLACEMENT_SELECT)) || current
+    releaseAddresses(ids)
+    let links = await removePlacementsForHistory(ids, histCtx)
+    history.record({
+      label: ids.length > 1 ? `delete ${ids.length} devices` : `delete ${deviceName(current[0])}`,
+      undo: async () => { await restorePlacements(current, links, histCtx) },
+      redo: async () => {
+        current = (await fetchRows('drawing_placements', ids, PLACEMENT_SELECT)) || current
+        releaseAddresses(ids)
+        links = await removePlacementsForHistory(ids, histCtx)
+      },
+    })
+  }
+
+  // A field change (move, rotate, FOV, waypoints…) — undo/redo swap the values.
+  const recordChange = (table, setRows, id, before, after, label) => {
+    if (!canTrack([id])) return
+    history.record({
+      label,
+      undo: () => applyChanges(table, id, before, setRows),
+      redo: () => applyChanges(table, id, after, setRows),
+    })
+  }
+  const recordPlacementChange = (p, before, after, what) =>
+    recordChange('drawing_placements', setPlacements, p.id, before, after, `${what} ${deviceName(p)}`)
+
+  // Cable runs, pathways and markups that were added or deleted.
+  const recordRowsAdded = (table, setRows, rows, label) => {
+    const ids = rows.map(r => r.id)
+    if (!canTrack(ids)) return
+    let current = rows
+    history.record({
+      label,
+      undo: async () => { current = (await fetchRows(table, ids)) || current; await deleteRows(table, current, setRows) },
+      redo: () => insertRows(table, current, setRows),
+    })
+  }
+  const recordRowsDeleted = (table, setRows, rows, label) => {
+    const ids = rows.map(r => r.id)
+    if (!canTrack(ids)) return
+    history.record({
+      label,
+      undo: () => insertRows(table, rows, setRows),
+      redo: () => deleteRows(table, rows, setRows),
+    })
+  }
+
+  const runHistory = async (which) => {
+    const entry = await (which === 'undo' ? history.undo() : history.redo())
+    if (!entry) return
+    // Whatever was selected may be gone or moved — clear selection and panels.
+    setSelectedId(null)
+    setSelectedIds(new Set())
+    setSelectedCable(null)
+    setSelectedPathwayId(null)
+    setSelectedAnnotationId(null)
+    onPlacementSelect?.(null)
+    onPathwaySelect?.(null)
+    onPlacementChange?.()
+  }
+  const runHistoryRef = useRef(runHistory)
+  runHistoryRef.current = runHistory
+  // Latest record helpers for handlers that were created in an earlier render.
+  const histRef = useRef(null)
+  histRef.current = { recordRowsAdded, recordRowsDeleted, recordChange, recordPlacementsAdded, recordPlacementChange }
+  const cableRunsRef = useRef([])
+  cableRunsRef.current = cableRuns
+  const pathwaysRef = useRef([])
+  pathwaysRef.current = pathways
+  // Waypoint drags update state as they move, so remember the starting line for undo.
+  const waypointOrigRef = useRef(null)
+  const origOf = (row) => (waypointOrigRef.current?.id === row.id ? waypointOrigRef.current : row)
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.metaKey || e.ctrlKey)) return
+      const tag = document.activeElement?.tagName
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || document.activeElement?.isContentEditable) return
+      const key = e.key.toLowerCase()
+      if (key === 'z' && !e.shiftKey) { e.preventDefault(); runHistoryRef.current('undo') }
+      else if ((key === 'z' && e.shiftKey) || key === 'y') { e.preventDefault(); runHistoryRef.current('redo') }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   // ── Snap to nearest placement marker ──────────────────────────────────────
   const snapToPlacement = useCallback((px, py) => {
@@ -1300,6 +1447,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
       }).select().single()
       if (!error && data) {
         setCableRuns(prev => [...prev, data])
+        histRef.current.recordRowsAdded('cable_runs', setCableRuns, [data], 'add cable run')
         onPlacementChange?.()
       }
       setActivePoints([])
@@ -1321,7 +1469,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
         cable_types:      [],
         total_footage:    pwFootage,
       }).select().single()
-      if (!error && data) setPathways(prev => [...prev, data])
+      if (!error && data) {
+        setPathways(prev => [...prev, data])
+        histRef.current.recordRowsAdded('drawing_pathways', setPathways, [data], 'add pathway')
+      }
       setActivePathwayPoints([])
       onToolSelect?.(null)
     }
@@ -1429,6 +1580,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
       const placement = await createPlacement(selectedSymbol, x, y, sheet.id)
       if (placement) {
         setPlacements(prev => [...prev, placement])
+        histRef.current.recordPlacementsAdded([placement])
         onPlacementChange?.()
         if (isOnline) {
           await supabase.from('drawing_sheets').update({ last_activity_at: new Date().toISOString() }).eq('id', sheet.id)
@@ -1442,13 +1594,13 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
   }, [selectedSymbol, placing, position, scale, canvasW, canvasH, sheet, orgId, onPlacementChange, onPlacementSelect, cableMode, pathwayMode, roomMode, activePoints, activePathwayPoints, pickingPoint, snapToPlacement, onRoomPlace])
 
   // ── Delete / Rotate / Drag ─────────────────────────────────────────────────
-  const handleDelete = useCallback(async (id) => {
-    await deletePlacement(id)
-    setPlacements(prev => prev.filter(p => p.id !== id))
+  const handleDelete = async (id) => {
+    if (!id) return
+    await deletePlacementsUndoable([id])
     setSelectedId(null)
     onPlacementSelect?.(null)
     onPlacementChange?.()
-  }, [deletePlacement, onPlacementChange, onPlacementSelect])
+  }
 
   const handleRotate = useCallback(async (id) => {
     const p = placements.find(p => p.id === id)
@@ -1456,6 +1608,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
     const newRot = (p.rotation + 90) % 360
     await supabase.from('drawing_placements').update({ rotation: newRot }).eq('id', id)
     setPlacements(prev => prev.map(p => p.id === id ? { ...p, rotation: newRot } : p))
+    histRef.current.recordPlacementChange(p, { rotation: p.rotation }, { rotation: newRot }, 'rotate')
   }, [placements])
 
   const handleDragEnd = useCallback(async (id, e) => {
@@ -1465,6 +1618,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
     const rx = Math.round(x * 10000) / 10000
     const ry = Math.round(y * 10000) / 10000
 
+    const prevP = placementsRef.current.find(p => p.id === id)
     // Update React state immediately regardless of connectivity
     setPlacements(prev => prev.map(p => p.id === id ? { ...p, x: rx, y: ry } : p))
     onPlacementChange?.()
@@ -1474,6 +1628,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
       await updateQueuedOp(sheet.proposal_id, id, { data: { x: rx, y: ry } })
     } else if (isOnline) {
       await supabase.from('drawing_placements').update({ x: rx, y: ry }).eq('id', id)
+      if (prevP && (prevP.x !== rx || prevP.y !== ry)) histRef.current.recordPlacementChange(prevP, { x: prevP.x, y: prevP.y }, { x: rx, y: ry }, 'move')
     } else {
       await enqueueOp(sheet.proposal_id, { type: 'update_placement', payload: { id, changes: { x: rx, y: ry } } })
     }
@@ -1617,11 +1772,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
               <span className="text-blue-400 font-semibold text-xs">{selectedIds.size} selected</span>
               <button onClick={async () => {
                 if (!window.confirm(`Delete ${selectedIds.size} devices?`)) return
-                releaseAddresses([...selectedIds])
-                for (const id of selectedIds) {
-                  await supabase.from('drawing_placements').delete().eq('id', id)
-                }
-                setPlacements(prev => prev.filter(p => !selectedIds.has(p.id)))
+                await deletePlacementsUndoable([...selectedIds])
                 setSelectedIds(new Set())
                 onPlacementChange?.()
               }} className="text-xs text-red-400 hover:text-red-300 transition-colors px-2 py-0.5 border border-red-400/30 rounded">
@@ -1679,6 +1830,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                         )
                       }
                       setPlacements(prev => [...prev, data])
+            recordPlacementsAdded([data], 'paste')
                       setSelectedId(data.id)
                       onPlacementSelect?.(data)
                       onPlacementChange?.()
@@ -1731,6 +1883,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                         )
                       }
                       setPlacements(prev => [...prev, data])
+            recordPlacementsAdded([data], 'paste')
                       setSelectedId(data.id)
                       onPlacementSelect?.(data)
                       onPlacementChange?.()
@@ -1975,6 +2128,22 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
               📏 Measure
             </button>
           )}
+          {isOnline && (
+            <div className="flex items-center gap-0.5 bg-[#0F1C2E] rounded-lg p-0.5">
+              <button onClick={() => runHistory('undo')} disabled={!history.canUndo || history.busy}
+                aria-label="Undo"
+                title={history.canUndo ? `Undo ${history.undoLabel} (${isMac ? '⌘' : 'Ctrl+'}Z)` : 'Nothing to undo'}
+                className="w-7 h-7 flex items-center justify-center text-[#8A9AB0] hover:text-white rounded transition-colors disabled:opacity-30 disabled:hover:text-[#8A9AB0]">
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 14L4 9m0 0l5-5M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
+              </button>
+              <button onClick={() => runHistory('redo')} disabled={!history.canRedo || history.busy}
+                aria-label="Redo"
+                title={history.canRedo ? `Redo ${history.redoLabel} (${isMac ? '⇧⌘Z' : 'Ctrl+Y'})` : 'Nothing to redo'}
+                className="w-7 h-7 flex items-center justify-center text-[#8A9AB0] hover:text-white rounded transition-colors disabled:opacity-30 disabled:hover:text-[#8A9AB0]">
+                <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 14l5-5m0 0l-5-5m5 5H9.5a5.5 5.5 0 000 11H13"/></svg>
+              </button>
+            </div>
+          )}
           <div className="flex items-center gap-0.5 bg-[#0F1C2E] rounded-lg p-0.5">
             <button onClick={zoomOut} className="w-7 h-7 flex items-center justify-center text-[#8A9AB0] hover:text-white rounded transition-colors">
               <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 12H4"/></svg>
@@ -1989,6 +2158,13 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
           </div>
         </div>
       </div>
+
+      {history.error && (
+        <div className="flex items-center justify-between px-3 py-1.5 bg-red-900/30 border-b border-red-700/50 flex-shrink-0">
+          <span className="text-red-300 text-xs">{history.error}</span>
+          <button onClick={history.dismissError} className="text-xs text-red-300 hover:text-white ml-3">Dismiss</button>
+        </div>
+      )}
 
       {/* Canvas */}
       {/* Scale-not-set banner */}
@@ -2099,6 +2275,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
               .single()
             if (!error && placement) {
               setPlacements(prev => [...prev, placement])
+              recordPlacementsAdded([placement])
               setSelectedId(placement.id)
               onPlacementSelect?.(placement)
               onPlacementChange?.()
@@ -2288,6 +2465,8 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                   const commitFOV = async (updates) => {
                     const { error } = await supabase.from('drawing_placements').update(updates).eq('id', placement.id)
                     if (error) { console.error('commitFOV save failed:', error); return }
+                    const before = Object.fromEntries(Object.keys(updates).map(k => [k, placement[k] ?? null]))
+                    recordPlacementChange(placement, before, updates, 'adjust view of')
                     setPlacements(prev => prev.map(p => p.id === placement.id ? { ...p, ...updates } : p))
                     onPlacementSelect?.({ ...placement, ...updates })
                     setDraggingFOV(null)
@@ -2523,6 +2702,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                           newPoints.splice(insertAt, 0, { x: nx, y: ny })
                           supabase.from('drawing_pathways').update({ points: newPoints }).eq('id', pw.id)
                           setPathways(prev => prev.map(p => p.id === pw.id ? { ...p, points: newPoints } : p))
+                          recordChange('drawing_pathways', setPathways, pw.id, { points: pw.points }, { points: newPoints }, 'add pathway point')
                         }}
                       />
 
@@ -2548,6 +2728,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                             stroke={isHovWpt ? '#ef4444' : '#34d399'}
                             strokeWidth={2}
                             draggable listening={true}
+                            onDragStart={() => { waypointOrigRef.current = { id: pw.id, points: pw.points, total_footage: pw.total_footage } }}
                             onMouseEnter={() => setHoveredPathwayWpt({ pathwayId: pw.id, pointIndex: i })}
                             onMouseLeave={() => setHoveredPathwayWpt(null)}
                             onDragMove={(e) => {
@@ -2573,6 +2754,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                               }
                               const total_footage = scaleRatio ? Math.round(pixels * scaleRatio) : 0
                               await supabase.from('drawing_pathways').update({ points: updatedPoints, total_footage }).eq('id', pw.id)
+                              recordChange('drawing_pathways', setPathways, pw.id, { points: origOf(pw).points, total_footage: origOf(pw).total_footage ?? 0 }, { points: updatedPoints, total_footage }, 'move pathway point')
                               setPathways(prev => prev.map(r => r.id === pw.id ? { ...r, points: updatedPoints, total_footage } : r))
                               onPathwaySelect?.({ ...pw, points: updatedPoints, total_footage })
                             }}
@@ -2583,6 +2765,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                                 const updatedPoints = pw.points.filter((_, idx) => idx !== i)
                                 supabase.from('drawing_pathways').update({ points: updatedPoints }).eq('id', pw.id)
                                 setPathways(prev => prev.map(r => r.id === pw.id ? { ...r, points: updatedPoints } : r))
+                                recordChange('drawing_pathways', setPathways, pw.id, { points: pw.points }, { points: updatedPoints }, 'remove pathway point')
                               }
                             }}
                           />
@@ -2701,6 +2884,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                           setCableRuns(prev => prev.map(r =>
                             r.id === run.id ? { ...r, points: newPoints } : r
                           ))
+                          recordChange('cable_runs', setCableRuns, run.id, { points: run.points }, { points: newPoints }, 'add cable point')
                         }}
                       />
 
@@ -2715,6 +2899,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                             stroke={hoveredWaypoint?.cableId === run.id && hoveredWaypoint?.pointIndex === i ? '#ef4444' : '#34d399'}
                             strokeWidth={2}
                             draggable listening={true}
+                            onDragStart={() => { waypointOrigRef.current = { id: run.id, points: run.points, footage: run.footage, total_footage: run.total_footage } }}
                             onMouseEnter={() => setHoveredWaypoint({ cableId: run.id, pointIndex: i })}
                             onMouseLeave={() => setHoveredWaypoint(null)}
                             onDragMove={(e) => {
@@ -2745,6 +2930,9 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                               await supabase.from('cable_runs').update({
                                 points: updatedPoints, footage, total_footage: totalFootage
                               }).eq('id', run.id)
+                              recordChange('cable_runs', setCableRuns, run.id,
+                                { points: origOf(run).points, footage: origOf(run).footage ?? 0, total_footage: origOf(run).total_footage ?? 0 },
+                                { points: updatedPoints, footage, total_footage: totalFootage }, 'move cable point')
                               setCableRuns(prev => prev.map(r =>
                                 r.id === run.id ? { ...r, points: updatedPoints, footage, total_footage: totalFootage } : r
                               ))
@@ -2763,6 +2951,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                                 setCableRuns(prev => prev.map(r =>
                                   r.id === run.id ? { ...r, points: updatedPoints } : r
                                 ))
+                                recordChange('cable_runs', setCableRuns, run.id, { points: run.points }, { points: updatedPoints }, 'remove cable point')
                               }
                             }}
                           />
@@ -2972,6 +3161,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                       const newPoints = [{ ...ann.points[0], x: Math.min(Math.max(ann.points[0].x + normDx, 0), 1), y: Math.min(Math.max(ann.points[0].y + normDy, 0), 1) }]
                       setAnnotations(prev => prev.map(a => a.id === ann.id ? { ...a, points: newPoints } : a))
                       await supabase.from('drawing_annotations').update({ points: newPoints }).eq('id', ann.id)
+                      recordChange('drawing_annotations', setAnnotations, ann.id, { points: ann.points }, { points: newPoints }, 'move text')
                     }}>
 
                     {/* Transparent hit area — makes the text box clickable/selectable */}
@@ -3024,6 +3214,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                           const newPoints = [{ ...ann.points[0], width: newNormW }]
                           setAnnotations(prev => prev.map(a => a.id === ann.id ? { ...a, points: newPoints } : a))
                           await supabase.from('drawing_annotations').update({ points: newPoints }).eq('id', ann.id)
+                          recordChange('drawing_annotations', setAnnotations, ann.id, { points: ann.points }, { points: newPoints }, 'resize text')
                         }}
                         onMouseEnter={() => { document.body.style.cursor = 'ew-resize' }}
                         onMouseLeave={() => { document.body.style.cursor = '' }}
@@ -3048,8 +3239,8 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                         <Circle radius={11} fill="#ef4444" shadowColor="black" shadowBlur={4} shadowOpacity={0.4}/>
                         <Text text="✕" fill="white" fontSize={12} fontStyle="bold" x={-4} y={-7} listening={false}/>
                         <Circle radius={11} fill="transparent"
-                          onClick={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); setSelectedAnnotationId(null) }}
-                          onTap={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); setSelectedAnnotationId(null) }}
+                          onClick={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); recordRowsDeleted('drawing_annotations', setAnnotations, [ann], `delete ${ann.annotation_type}`); setSelectedAnnotationId(null) }}
+                          onTap={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); recordRowsDeleted('drawing_annotations', setAnnotations, [ann], `delete ${ann.annotation_type}`); setSelectedAnnotationId(null) }}
                         />
                       </Group>
                     )}
@@ -3072,6 +3263,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                 const savePoints = async (newPoints) => {
                   setAnnotations(prev => prev.map(a => a.id === ann.id ? {...a, points: newPoints} : a))
                   await supabase.from('drawing_annotations').update({ points: newPoints }).eq('id', ann.id)
+                  recordChange('drawing_annotations', setAnnotations, ann.id, { points: ann.points }, { points: newPoints }, `move ${ann.annotation_type}`)
                 }
 
                 // Convert absolute stage coords back to normalised 0-1
@@ -3154,8 +3346,8 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                         <Circle radius={13} fill="#ef4444" shadowColor="black" shadowBlur={6} shadowOpacity={0.5}/>
                         <Text text="✕" fill="white" fontSize={14} fontStyle="bold" x={-5} y={-8} listening={false}/>
                         <Circle radius={13} fill="transparent"
-                          onClick={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); setSelectedAnnotationId(null) }}
-                          onTap={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); setSelectedAnnotationId(null) }}
+                          onClick={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); recordRowsDeleted('drawing_annotations', setAnnotations, [ann], `delete ${ann.annotation_type}`); setSelectedAnnotationId(null) }}
+                          onTap={async (e) => { e.cancelBubble = true; await supabase.from('drawing_annotations').delete().eq('id', ann.id); setAnnotations(prev => prev.filter(a => a.id !== ann.id)); recordRowsDeleted('drawing_annotations', setAnnotations, [ann], `delete ${ann.annotation_type}`); setSelectedAnnotationId(null) }}
                         />
                       </Group>
                     )}
@@ -3252,7 +3444,11 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
             onConfirm={async (text, fontSize, color) => {
               if (text.trim()) {
                 if (textPrompt.editId) {
+                  const prevAnn = annotations.find(a => a.id === textPrompt.editId)
                   await supabase.from('drawing_annotations').update({ label: text, color, font_size: fontSize }).eq('id', textPrompt.editId)
+                  if (prevAnn) recordChange('drawing_annotations', setAnnotations, prevAnn.id,
+                    { label: prevAnn.label ?? null, color: prevAnn.color ?? null, font_size: prevAnn.font_size ?? null },
+                    { label: text, color, font_size: fontSize }, 'edit text')
                   setAnnotations(prev => prev.map(a => a.id === textPrompt.editId ? { ...a, label: text, color, font_size: fontSize } : a))
                 } else {
                   const { data } = await supabase.from('drawing_annotations').insert({
@@ -3264,7 +3460,10 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
                     label:            text,
                     font_size:        fontSize,
                   }).select().single()
-                  if (data) setAnnotations(prev => [...prev, data])
+                  if (data) {
+                    setAnnotations(prev => [...prev, data])
+                    histRef.current.recordRowsAdded('drawing_annotations', setAnnotations, [data], 'add text')
+                  }
                 }
               }
               setTextPrompt(null)
@@ -3323,6 +3522,7 @@ export default function DrawingSheet({ sheet, orgId, isOnline = true, selectedSy
               )
             }
             setPlacements(prev => [...prev, data])
+            recordPlacementsAdded([data], 'paste')
             setSelectedId(data.id)
             onPlacementSelect?.(data)
             onPlacementChange?.()
