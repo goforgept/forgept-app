@@ -157,22 +157,23 @@ export const renderHtmlToPdf = (doc, html, { x = 14, startY, maxWidth, fontSize,
   return y
 }
 
-// Converts stored HTML to plain text for DOCX rendering
+// Converts stored HTML to plain text for DOCX rendering.
+// Block tags become line breaks / bullets, then the browser's parser pulls out the
+// text (DOMParser never runs scripts or loads anything), which also decodes entities
+// exactly once — no regex tag stripping that could leave partial tags behind.
 export const htmlToPlain = (html) => {
   if (!html) return ''
   if (!/<[a-z][\s\S]*>/i.test(html)) return html
-  return html
+  const marked = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/p>/gi, '\n')
     .replace(/<\/div>/gi, '\n')
     .replace(/<li[^>]*>/gi, '• ')
     .replace(/<\/li>/gi, '\n')
     .replace(/<\/[ou]l>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&') // last, so "&amp;lt;" becomes the text "&lt;", not "<"
+  const doc = new DOMParser().parseFromString(marked, 'text/html')
+  return (doc.body.textContent || '')
+    .replace(/\u00a0/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }
