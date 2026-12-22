@@ -28,6 +28,7 @@ const matches = (a, filter) => {
 export default function ActivityTimeline({ clientId, proposalId, orgId, userId, isAdmin = false, contacts = [], proposals = [], refreshKey = 0 }) {
   const [activities, setActivities] = useState([])
   const [tasks, setTasks] = useState([])
+  const [names, setNames] = useState({})
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [filter, setFilter] = useState('all')
@@ -61,6 +62,16 @@ export default function ActivityTimeline({ clientId, proposalId, orgId, userId, 
     if (actErr) setLoadError('Couldn’t load activity. Refresh to try again.')
     const sorted = (acts || []).slice().sort((a, b) => whenOf(b) - whenOf(a))
     setActivities(sorted)
+    // Names for "logged by" / "edited by" (not linked as relationships, so look them up)
+    const known = new Set(sorted.map(a => a.user_id))
+    const ids = [...new Set(sorted.flatMap(a => [a.created_by, a.edited_by]).filter(id => id && !known.has(id)))]
+    const map = {}
+    sorted.forEach(a => { if (a.user_id && a.profiles?.full_name) map[a.user_id] = a.profiles.full_name })
+    if (ids.length) {
+      const { data: ppl } = await supabase.from('profiles').select('id, full_name').in('id', ids)
+      ;(ppl || []).forEach(p => { map[p.id] = p.full_name })
+    }
+    setNames(map)
     setTasks(tks || [])
     setLoading(false)
   }
@@ -147,7 +158,7 @@ export default function ActivityTimeline({ clientId, proposalId, orgId, userId, 
       ) : (
         <div className="space-y-6">
           {groups.map(g => (
-            <DayGroup key={g.label} label={g.label} items={g.items} userId={userId} isAdmin={isAdmin} showProposal={!proposalId} onChanged={load} />
+            <DayGroup key={g.label} label={g.label} items={g.items} names={names} userId={userId} isAdmin={isAdmin} showProposal={!proposalId} onChanged={load} />
           ))}
         </div>
       )}
@@ -186,7 +197,7 @@ function Upcoming({ tasks, onComplete }) {
   )
 }
 
-function DayGroup({ label, items, userId, isAdmin, showProposal, onChanged }) {
+function DayGroup({ label, items, names, userId, isAdmin, showProposal, onChanged }) {
   // Fold runs of 3+ automatic updates into one expandable line
   const blocks = []
   items.forEach(a => {
@@ -201,7 +212,7 @@ function DayGroup({ label, items, userId, isAdmin, showProposal, onChanged }) {
       <div className="space-y-1">
         {blocks.map(b => b.system
           ? <SystemRun key={b.items[0].id} items={b.items} />
-          : b.items.map(a => <ActivityItem key={a.id} a={a} userId={userId} isAdmin={isAdmin} showProposal={showProposal} onChanged={onChanged} />)
+          : b.items.map(a => <ActivityItem key={a.id} a={a} names={names} userId={userId} isAdmin={isAdmin} showProposal={showProposal} onChanged={onChanged} />)
         )}
       </div>
     </section>
@@ -232,7 +243,7 @@ function SystemRun({ items }) {
   )
 }
 
-function ActivityItem({ a, userId, isAdmin, showProposal, onChanged }) {
+function ActivityItem({ a, names, userId, isAdmin, showProposal, onChanged }) {
   const meta = typeMeta(a.type)
   const canModify = !isSystem(a) && (a.user_id === userId || isAdmin)
   const [menu, setMenu] = useState(false)
@@ -241,6 +252,10 @@ function ActivityItem({ a, userId, isAdmin, showProposal, onChanged }) {
   const [err, setErr] = useState('')
   const [draft, setDraft] = useState(null)
   const outcome = outcomeLabel(familyOf(a.type), a.outcome)
+  const [showEdited, setShowEdited] = useState(false)
+  const nameOf = (id) => names[id] || 'a former user'
+  const loggedBySomeoneElse = a.created_by && a.created_by !== a.user_id
+  const editedTip = a.edited_at ? `Edited by ${a.edited_by ? nameOf(a.edited_by) : 'someone'} · ${toDate(a.edited_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : null
   const backdated = a.occurred_at && Math.abs(toDate(a.occurred_at) - toDate(a.created_at)) > 15 * 60000
 
   const startEdit = () => {
@@ -287,6 +302,13 @@ function ActivityItem({ a, userId, isAdmin, showProposal, onChanged }) {
             <span className="text-fp-text font-semibold">{a.profiles?.full_name || 'Someone'}</span>
             {' '}{verb(a.type)}
             {a.client_contacts?.full_name && <> with <span className="text-fp-text">{a.client_contacts.full_name}</span></>}
+            {loggedBySomeoneElse && <span className="opacity-80"> · logged by {nameOf(a.created_by)}</span>}
+            {editedTip && (
+              <button type="button" title={editedTip} aria-label={editedTip} onClick={() => setShowEdited(v => !v)}
+                className="ml-1.5 inline-block px-1.5 py-px rounded border border-fp-border text-[10px] font-medium text-fp-muted hover:text-fp-text align-middle">
+                {showEdited ? editedTip : 'Edited'}
+              </button>
+            )}
           </p>
           <span className="text-fp-muted text-[11px] tabular-nums shrink-0" title={backdated ? `Logged ${toDate(a.created_at).toLocaleString()}` : undefined}>
             {timeOf(whenOf(a))}
