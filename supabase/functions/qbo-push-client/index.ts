@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { validateUser, corsHeaders } from '../_shared/auth.ts'
+import { qboEscape } from '../_shared/qboQuery.ts'
 
 async function refreshQBOToken(supabase: any, org: any) {
   const clientId = Deno.env.get('QBO_CLIENT_ID')!
@@ -96,7 +97,7 @@ Deno.serve(async (req) => {
 
     // Search QBO for existing customer by company name
     const displayName = client.company || client.client_name || ''
-    const query = encodeURIComponent(`SELECT * FROM Customer WHERE DisplayName = '${displayName.replace(/'/g, "\\'")}'`)
+    const query = encodeURIComponent(`SELECT * FROM Customer WHERE DisplayName = '${qboEscape(displayName)}'`)
     const searchRes = await fetch(`${baseUrl}/query?query=${query}&minorversion=65`, { headers })
     const searchData = await searchRes.json()
     const existing = searchData?.QueryResponse?.Customer?.[0]

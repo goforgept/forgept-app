@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { sendEmail } from "../_shared/email.ts"
 import { isCronRequest } from "../_shared/cron.ts"
+import { qboEscape } from '../_shared/qboQuery.ts'
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -230,7 +231,7 @@ Deno.serve(async (req) => {
 
           // Find or create QBO customer
           const displayName = company
-          const custQuery = encodeURIComponent(`SELECT * FROM Customer WHERE DisplayName = '${displayName.replace(/'/g, "\\'")}'`)
+          const custQuery = encodeURIComponent(`SELECT * FROM Customer WHERE DisplayName = '${qboEscape(displayName)}'`)
           const custSearch = await fetch(`${qboBase}/query?query=${custQuery}&minorversion=65`, { headers: qboHeaders })
           const custData   = await custSearch.json()
           let customerId   = custData?.QueryResponse?.Customer?.[0]?.Id

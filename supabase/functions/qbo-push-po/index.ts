@@ -1,5 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { validateUser, corsHeaders } from '../_shared/auth.ts'
+import { qboEscape } from '../_shared/qboQuery.ts'
 
 function qboBase(realmId: string) {
   const sandbox = Deno.env.get('QBO_SANDBOX') === 'true'
@@ -42,7 +43,7 @@ async function findOrCreateVendor(
     'Accept': 'application/json',
   }
 
-  const query = encodeURIComponent(`SELECT * FROM Vendor WHERE DisplayName = '${vendorName.replace(/'/g, "\\'")}'`)
+  const query = encodeURIComponent(`SELECT * FROM Vendor WHERE DisplayName = '${qboEscape(vendorName)}'`)
   const searchRes = await fetch(`${baseUrl}/query?query=${query}&minorversion=65`, { headers })
   const searchData = await searchRes.json()
   const existing = searchData?.QueryResponse?.Vendor?.[0]
