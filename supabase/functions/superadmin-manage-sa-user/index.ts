@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { secretMatches } from "../_shared/cron.ts"
+import { checkSuperadmin } from "../_shared/superadmin.ts"
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -14,7 +14,8 @@ Deno.serve(async (req) => {
 
   const body = await req.json().catch(() => ({})) as Record<string, string>
 
-  if (!secretMatches(body.sa_password, 'SA_PASSWORD', 1)) return json({ error: 'Unauthorized' }, 401)
+  const sa = await checkSuperadmin(req, body.sa_password)
+  if (!sa.ok) return json({ error: sa.error }, sa.status)
 
   const adminClient = createClient(
     Deno.env.get('SUPABASE_URL') ?? '',
@@ -35,6 +36,7 @@ Deno.serve(async (req) => {
 
   if (body.action === 'remove') {
     if (!body.user_id) return json({ error: 'user_id required' }, 400)
+    if (body.user_id === sa.userId) return json({ error: "You can't remove your own super admin access." }, 400)
     await adminClient.from('profiles').update({ role: 'user' }).eq('id', body.user_id)
     return json({ ok: true })
   }

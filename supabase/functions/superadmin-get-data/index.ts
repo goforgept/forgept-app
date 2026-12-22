@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
-import { secretMatches } from "../_shared/cron.ts"
+import { checkSuperadmin } from "../_shared/superadmin.ts"
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -18,33 +18,13 @@ Deno.serve(async (req) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? ''
   const serviceKey  = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
-  const anonKey     = Deno.env.get('SUPABASE_ANON_KEY') ?? ''
 
   try {
-    // Read body once — may contain sa_password for password-based auth
     const body = await req.json().catch(() => ({})) as Record<string, string>
 
-    const authHeader = req.headers.get('Authorization') ?? ''
-    let authorized = false
-
-    if (body.sa_password) {
-      // Password-based auth — allows access regardless of which user is logged in
-      if (!secretMatches(body.sa_password, 'SA_PASSWORD', 1)) return unauth('Invalid password')
-      authorized = true
-    } else {
-      // Legacy: role-based auth via Bearer token
-      if (!authHeader.startsWith('Bearer ')) return unauth()
-      const userClient = createClient(supabaseUrl, anonKey, {
-        global: { headers: { Authorization: authHeader } }
-      })
-      const { data: { user }, error: authError } = await userClient.auth.getUser()
-      if (authError || !user) return unauth()
-      const { data: callerProfile } = await userClient.from('profiles').select('role').eq('id', user.id).single()
-      if (callerProfile?.role !== 'superadmin') return unauth('Forbidden')
-      authorized = true
-    }
-
-    if (!authorized) return unauth()
+    // Needs the SA password AND a logged-in super admin account.
+    const sa = await checkSuperadmin(req, body.sa_password)
+    if (!sa.ok) return unauth(sa.error)
 
     const adminClient = createClient(supabaseUrl, serviceKey)
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString()

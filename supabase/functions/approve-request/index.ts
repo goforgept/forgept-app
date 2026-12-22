@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts"
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2"
 import { sendEmail } from "../_shared/email.ts"
-import { secretMatches } from "../_shared/cron.ts"
+import { checkSuperadmin } from "../_shared/superadmin.ts"
 
 // Approve an access request: create the login, the organization and the admin profile, then email
 // the person their temporary password. Each step is checked; if a later step fails, what this call
@@ -26,8 +26,11 @@ Deno.serve(async (req) => {
     const email = String(body.email ?? '').trim().toLowerCase()
     const companyName = String(body.companyName ?? '').trim()
 
-    // Super admin only (same password as the rest of the Super Admin console)
-    if (!secretMatches(sa_password, 'SA_PASSWORD', 1)) return json({ error: 'Super admin password not accepted. Lock and unlock the console, then try again.' }, 401)
+    // Super admin only: the console password AND a logged-in super admin account
+    const sa = await checkSuperadmin(req, sa_password)
+    if (!sa.ok) return json({ error: sa.status === 403
+      ? 'Only a super admin account can approve requests.'
+      : 'Super admin password not accepted. Lock and unlock the console, then try again.' }, sa.status)
     if (!requestId || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json({ error: 'This request has no valid email address.' }, 400)
     if (!companyName) return json({ error: 'This request has no company name.' }, 400)
 

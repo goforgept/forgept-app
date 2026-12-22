@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import GlobalProductsImport from '../components/GlobalProductsImport'
@@ -382,7 +382,11 @@ export default function SuperAdmin() {
   const [passwordInput, setPasswordInput] = useState('')
   const [passwordError, setPasswordError] = useState('')
   const [passwordChecking, setPasswordChecking] = useState(false)
-  const [unlocked, setUnlocked] = useState(() => !!sessionStorage.getItem('sa_unlocked'))
+  // The SA password lives in memory only (never browser storage) — a refresh asks for it again.
+  const saPasswordRef = useRef('')
+  const [unlocked, setUnlocked] = useState(false)
+  // Clean up the password older versions left in session storage.
+  useEffect(() => { sessionStorage.removeItem('sa_password'); sessionStorage.removeItem('sa_unlocked') }, [])
 
   // SA Users tab state
   const [saUserEmail, setSaUserEmail] = useState('')
@@ -391,7 +395,7 @@ export default function SuperAdmin() {
 
   const navigate = useNavigate()
 
-  const getSaPassword = () => sessionStorage.getItem('sa_password') || ''
+  const getSaPassword = () => saPasswordRef.current
 
   const handleUnlock = async () => {
     if (!passwordInput.trim()) return
@@ -405,8 +409,8 @@ export default function SuperAdmin() {
       setPasswordChecking(false)
       return
     }
-    sessionStorage.setItem('sa_unlocked', 'true')
-    sessionStorage.setItem('sa_password', passwordInput.trim())
+    saPasswordRef.current = passwordInput.trim()
+    setPasswordInput('')
     setUnlocked(true)
     setPasswordChecking(false)
   }
@@ -433,8 +437,7 @@ export default function SuperAdmin() {
     ])
 
     if (profilesResult?.data?.error === 'Invalid password') {
-      sessionStorage.removeItem('sa_unlocked')
-      sessionStorage.removeItem('sa_password')
+      saPasswordRef.current = ''
       setUnlocked(false)
       setLoading(false)
       return
@@ -2464,8 +2467,7 @@ export default function SuperAdmin() {
           <div className="flex justify-end">
             <button
               onClick={() => {
-                sessionStorage.removeItem('sa_unlocked')
-                sessionStorage.removeItem('sa_password')
+                saPasswordRef.current = ''
                 setUnlocked(false)
               }}
               className="text-[#8A9AB0] hover:text-white text-sm transition-colors"
