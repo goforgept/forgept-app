@@ -136,133 +136,87 @@ export default function ProposalsTab({
       {isAdmin && (
         <div className="bg-fp-card rounded-xl p-6">
           <h3 className="text-fp-text font-bold mb-1">Proposal Defaults</h3>
-          <p className="text-fp-muted text-sm mb-4">Default values and features applied to all new proposals.</p>
-          <div className="space-y-4">
+          <p className="text-fp-muted text-sm mb-5">How PDFs look, and what new proposals start with.</p>
+
+          {/* PDF appearance — these save as soon as they change (font size saves with Save Settings) */}
+          <p className="text-fp-text text-sm font-semibold mb-3">PDF Appearance</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-3">
             <div>
-              <p className="text-fp-text text-sm font-semibold mb-1">Default Pricing Options</p>
-              <p className="text-fp-muted text-xs mb-3">These settings will be pre-applied to every new proposal. Can still be changed per proposal.</p>
-              <div className="space-y-2">
-                {[
-                  { label: 'Hide Material Unit Prices', desc: 'Show item names and qty only — no unit price or line total', val: defaultHideMaterialPrices, set: setDefaultHideMaterialPrices },
-                  { label: 'Hide Labor Breakdown', desc: 'Show Role, Qty, Total only — no hourly rate', val: defaultHideLaborBreakdown, set: setDefaultHideLaborBreakdown },
-                  { label: 'Lump Sum Labor', desc: 'Collapse all labor into a single line with the combined total', val: defaultLumpSumLabor, set: setDefaultLumpSumLabor },
-                  ...(defaultCoverPage !== null ? [{ label: 'Cover Page', desc: 'Start the PDF with a cover page', val: defaultCoverPage, set: setDefaultCoverPage }] : []),
-                ].map(opt => (
-                  <div key={opt.label} className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
-                    <div>
-                      <p className="text-fp-text text-sm font-semibold">{opt.label}</p>
-                      <p className="text-fp-muted text-xs mt-0.5">{opt.desc}</p>
-                    </div>
-                    <button onClick={() => opt.set(v => !v)}
-                      className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${opt.val ? 'bg-fp-brand' : 'bg-fp-border'}`}>
-                      <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${opt.val ? 'left-6' : 'left-1'}`} />
-                    </button>
-                  </div>
-                ))}
-              </div>
+              <label htmlFor="pdf-layout" className="text-fp-muted text-xs mb-1 block">Quote layout</label>
+              <select id="pdf-layout" value={pdfHeaderStyle === 'clean' ? 'clean' : 'classic'} disabled={readOnly}
+                onChange={e => { const v = e.target.value; if (v === 'clean' && pdfHeaderStyle !== 'clean') onChangePdfHeaderStyle?.('clean'); else if (v === 'classic' && pdfHeaderStyle === 'clean') onChangePdfHeaderStyle?.('compact') }}
+                className={`${inputClass} ${readOnly ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <option value="classic">Classic: color banner, separate Part # column</option>
+                <option value="clean">Clean: quote-style header, part # over item name</option>
+              </select>
             </div>
-            <div className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
-              <div>
-                <p className="text-fp-text text-sm font-semibold">Default T&C / Warranty Font Size</p>
-                <p className="text-fp-muted text-xs mt-0.5">Body text size for T&C and Warranty pages in PDF and DOCX exports.</p>
-              </div>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <button
-                  onClick={() => setDefaultTcFontSize(s => Math.max(5, s - 1))}
-                  className="w-7 h-7 flex items-center justify-center rounded bg-fp-inset hover:bg-fp-hover text-fp-muted hover:text-fp-text text-sm transition-colors"
-                >−</button>
-                <span className="text-fp-text text-sm font-semibold w-12 text-center">{defaultTcFontSize}pt</span>
-                <button
-                  onClick={() => setDefaultTcFontSize(s => Math.min(14, s + 1))}
-                  className="w-7 h-7 flex items-center justify-center rounded bg-fp-inset hover:bg-fp-hover text-fp-muted hover:text-fp-text text-sm transition-colors"
-                >+</button>
-              </div>
+            <div>
+              <label htmlFor="pdf-logo-size" className="text-fp-muted text-xs mb-1 block">Logo size {pdfHeaderStyle === 'clean' && <span>(Classic only)</span>}</label>
+              <select id="pdf-logo-size" value={pdfHeaderStyle === 'clean' ? 'compact' : (pdfHeaderStyle || 'compact')} disabled={readOnly || pdfHeaderStyle === 'clean'}
+                onChange={e => onChangePdfHeaderStyle?.(e.target.value)}
+                className={`${inputClass} ${readOnly || pdfHeaderStyle === 'clean' ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <option value="compact">Compact: small logo, slim header</option>
+                <option value="large">Large: bigger logo, taller header</option>
+                <option value="full-logo">Full width: logo spans the top</option>
+              </select>
             </div>
-            <div className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
-              <div>
-                <p className="text-fp-text text-sm font-semibold">Enable MSRP</p>
-                <p className="text-fp-muted text-xs mt-0.5">Adds an MSRP field to the product library and BOM. Control visibility per proposal in Pricing options.</p>
-              </div>
-              <button onClick={readOnly ? undefined : onToggleMsrp} disabled={readOnly}
-                className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${msrpEnabled ? 'bg-fp-brand' : 'bg-fp-border'}`}>
-                <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${msrpEnabled ? 'left-6' : 'left-1'}`} />
-              </button>
+            <div>
+              <label htmlFor="pdf-font" className="text-fp-muted text-xs mb-1 block">PDF font</label>
+              <select id="pdf-font" value={docFont || 'helvetica'} disabled={readOnly}
+                onChange={e => onChangeDocFont?.(e.target.value)}
+                className={`${inputClass} ${readOnly ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                <option value="helvetica">Sans-serif</option>
+                <option value="times">Serif</option>
+                <option value="courier">Monospace</option>
+              </select>
             </div>
+            <div>
+              <label htmlFor="pdf-tc-size" className="text-fp-muted text-xs mb-1 block">T&amp;C / warranty text size</label>
+              <select id="pdf-tc-size" value={defaultTcFontSize} disabled={readOnly}
+                onChange={e => setDefaultTcFontSize(parseInt(e.target.value, 10))}
+                className={`${inputClass} ${readOnly ? 'opacity-50 cursor-not-allowed' : ''}`}>
+                {[5, 6, 7, 8, 9, 10, 11, 12, 13, 14].map(n => <option key={n} value={n}>{n}pt</option>)}
+              </select>
+            </div>
+          </div>
+          <label className={`flex items-start gap-2.5 py-1.5 ${readOnly ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+            <input id="pdf-color-bands" type="checkbox" checked={!!pdfColorHeaders} disabled={readOnly} onChange={() => onChangePdfColorHeaders?.()} className="accent-fp-brand mt-0.5 flex-shrink-0" />
+            <span className="text-sm text-fp-text">Use my brand color <span className="text-fp-muted text-xs">— table headers and bars in your brand color; off for grey</span></span>
+          </label>
+
+          <div className="border-t border-fp-border my-5" />
+
+          {/* New proposal defaults — saved with Save Settings */}
+          <p className="text-fp-text text-sm font-semibold mb-1">New Proposals Start With</p>
+          <p className="text-fp-muted text-xs mb-2">Can still be changed on each proposal.</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+            {[
+              { id: 'def-hide-prices', label: 'Hide material unit prices', desc: 'names and qty only', val: defaultHideMaterialPrices, set: setDefaultHideMaterialPrices },
+              { id: 'def-hide-labor', label: 'Hide labor breakdown', desc: 'no hourly rate', val: defaultHideLaborBreakdown, set: setDefaultHideLaborBreakdown },
+              { id: 'def-lump-labor', label: 'Lump sum labor', desc: 'one combined labor line', val: defaultLumpSumLabor, set: setDefaultLumpSumLabor },
+              ...(defaultCoverPage !== null ? [{ id: 'def-cover', label: 'Cover page', desc: 'PDF starts with a cover', val: defaultCoverPage, set: setDefaultCoverPage }] : []),
+            ].map(opt => (
+              <label key={opt.id} className={`flex items-start gap-2.5 py-1.5 ${readOnly ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                <input id={opt.id} type="checkbox" checked={!!opt.val} disabled={readOnly} onChange={() => opt.set(v => !v)} className="accent-fp-brand mt-0.5 flex-shrink-0" />
+                <span className="text-sm text-fp-text">{opt.label} <span className="text-fp-muted text-xs">— {opt.desc}</span></span>
+              </label>
+            ))}
+          </div>
+
+          <div className="border-t border-fp-border my-5" />
+
+          {/* Features — save as soon as they change */}
+          <p className="text-fp-text text-sm font-semibold mb-2">Features</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6">
+            <label className={`flex items-start gap-2.5 py-1.5 ${readOnly ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+              <input id="feat-msrp" type="checkbox" checked={!!msrpEnabled} disabled={readOnly} onChange={() => onToggleMsrp?.()} className="accent-fp-brand mt-0.5 flex-shrink-0" />
+              <span className="text-sm text-fp-text">Enable MSRP <span className="text-fp-muted text-xs">— MSRP field on products and BOM</span></span>
+            </label>
             {offersLabor !== null && (
-              <div className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
-                <div>
-                  <p className="text-fp-text text-sm font-semibold">We offer labor</p>
-                  <p className="text-fp-muted text-xs mt-0.5">Turn off if you only sell products. Labor is then hidden on proposals (existing labor on older quotes stays as it was).</p>
-                </div>
-                <button onClick={readOnly ? undefined : onToggleOffersLabor} disabled={readOnly} aria-pressed={offersLabor} aria-label="We offer labor"
-                  className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${offersLabor ? 'bg-fp-brand' : 'bg-fp-border'}`}>
-                  <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${offersLabor ? 'left-6' : 'left-1'}`} />
-                </button>
-              </div>
-            )}
-            <div>
-              <p className="text-fp-text text-sm font-semibold mb-2">PDF Font</p>
-              <div className="flex gap-2">
-                {[
-                  { value: 'helvetica', label: 'Sans-serif' },
-                  { value: 'times', label: 'Serif' },
-                  { value: 'courier', label: 'Monospace' },
-                ].map(opt => (
-                  <button key={opt.value} onClick={readOnly ? undefined : () => onChangeDocFont?.(opt.value)} disabled={readOnly}
-                    className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${docFont === opt.value ? 'bg-fp-brand text-white' : 'bg-fp-bg text-fp-muted hover:text-fp-text border border-fp-border'}`}>
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="flex items-center justify-between bg-fp-bg rounded-xl px-4 py-3">
-              <div>
-                <p className="text-fp-text text-sm font-semibold">Color Bands</p>
-                <p className="text-fp-muted text-xs mt-0.5">Applies your brand color to table headers and alternating row shading. Turn off for a plain grey and white look.</p>
-              </div>
-              <button onClick={readOnly ? undefined : onChangePdfColorHeaders} disabled={readOnly}
-                className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${pdfColorHeaders ? 'bg-fp-brand' : 'bg-fp-border'}`}>
-                <span className={`absolute top-1 w-4 h-4 rounded-full bg-white transition-all ${pdfColorHeaders ? 'left-6' : 'left-1'}`} />
-              </button>
-            </div>
-            <div>
-              <p className="text-fp-text text-sm font-semibold mb-1">Quote Layout</p>
-              <p className="text-fp-muted text-xs mb-3">How proposal PDFs are laid out. Color Bands above sets whether it uses your brand color or grey.</p>
-              <div className="flex gap-2">
-                {[
-                  { value: 'classic', label: 'Classic', desc: 'Color header banner, separate Part # column' },
-                  { value: 'clean', label: 'Clean', desc: 'Quote-style header, TOTAL box, part # over item name' },
-                ].map(opt => {
-                  const active = opt.value === 'clean' ? pdfHeaderStyle === 'clean' : pdfHeaderStyle !== 'clean'
-                  return (
-                    <button key={opt.value} disabled={readOnly}
-                      onClick={readOnly || active ? undefined : () => onChangePdfHeaderStyle?.(opt.value === 'clean' ? 'clean' : 'compact')}
-                      className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors border text-left ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${active ? 'bg-fp-brand text-white border-fp-brand' : 'bg-fp-bg text-fp-muted hover:text-fp-text border-fp-border'}`}>
-                      <span className="block font-semibold">{opt.label}</span>
-                      <span className={`block text-xs mt-0.5 ${active ? 'text-white/70' : 'text-fp-muted'}`}>{opt.desc}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-            {pdfHeaderStyle !== 'clean' && (
-            <div>
-              <p className="text-fp-text text-sm font-semibold mb-1">PDF Logo Size</p>
-              <p className="text-fp-muted text-xs mb-3">Controls how much space your logo gets in PDF document headers.</p>
-              <div className="flex gap-2">
-                {[
-                  { value: 'compact', label: 'Compact', desc: 'Small logo, slim header' },
-                  { value: 'large', label: 'Large', desc: 'Bigger logo, taller header' },
-                  { value: 'full-logo', label: 'Full Width', desc: 'Logo spans the entire top' },
-                ].map(opt => (
-                  <button key={opt.value} onClick={readOnly ? undefined : () => onChangePdfHeaderStyle?.(opt.value)} disabled={readOnly}
-                    className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors border text-left ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${pdfHeaderStyle === opt.value ? 'bg-fp-brand text-white border-fp-brand' : 'bg-fp-bg text-fp-muted hover:text-fp-text border-fp-border'}`}>
-                    <span className="block font-semibold">{opt.label}</span>
-                    <span className={`block text-xs mt-0.5 ${pdfHeaderStyle === opt.value ? 'text-white/70' : 'text-fp-muted'}`}>{opt.desc}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
+              <label className={`flex items-start gap-2.5 py-1.5 ${readOnly ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+                <input id="feat-labor" type="checkbox" checked={!!offersLabor} disabled={readOnly} onChange={() => onToggleOffersLabor?.()} className="accent-fp-brand mt-0.5 flex-shrink-0" />
+                <span className="text-sm text-fp-text">We offer labor <span className="text-fp-muted text-xs">— off hides labor on proposals (older quotes keep theirs)</span></span>
+              </label>
             )}
           </div>
         </div>
