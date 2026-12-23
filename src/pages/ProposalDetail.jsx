@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_MFR_SOW } from '../lib/defaultSow'
-import { fetchSpecSheetMap, specUrlFor, pdfPartCell, pdfLinkHook } from '../lib/specSheet'
+import { fetchSpecSheetMap, specUrlFor, pdfPartCell, pdfLinkHook, PDF_LINK_RGB } from '../lib/specSheet'
 import { ensureOrderForWon } from '../lib/wonOrder'
 import { savePdf, nativeDownload } from '../nativeDownload'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -3905,13 +3905,30 @@ const analyzeDrawing = async () => {
     if (forceHidePricing) p = { ...p, hide_material_prices: true, lump_sum_pricing: true, hide_labor_breakdown: true }
     const colorHeadersVal = freshOrg?.pdf_color_headers ?? profile?.organizations?.pdf_color_headers
     const freshColorHeaders = colorHeadersVal !== false
-    const freshPdfStriped = freshColorHeaders
+    // Manufacturer quotes use a clean distributor-style layout: light grey bars, stacked Part # / item cell,
+    // TOTAL box and a page footer. Integrator PDFs are unchanged.
+    const isMfrQuote = orgType === 'manufacturer'
+    const MFR_GREY = [236, 236, 236]
+    const freshPdfStriped = freshColorHeaders && !isMfrQuote
     const doc = new jsPDF()
     const pageWidth = doc.internal.pageSize.getWidth()
     const pageHeight = doc.internal.pageSize.getHeight()
     const primaryRgb = hexToRgb(freshOrg?.primary_color || profile?.primary_color || '#0F1C2E')
-    const hdrFill = freshColorHeaders ? primaryRgb : [225, 225, 225]
-    const hdrText = freshColorHeaders ? [255, 255, 255] : [30, 30, 30]
+    const hdrFill = isMfrQuote ? MFR_GREY : freshColorHeaders ? primaryRgb : [225, 225, 225]
+    const hdrText = isMfrQuote ? [60, 60, 60] : freshColorHeaders ? [255, 255, 255] : [30, 30, 30]
+
+    // Totals (computed up front so the manufacturer header's TOTAL box can show the grand total)
+    const pdfLaborItems = p?.labor_items || []
+    const pdfMaterialsTotal = lineItems.reduce((sum, item) => sum + (item.customer_price_total || 0), 0)
+    const pdfTaxRate = (!p?.tax_exempt && p?.tax_rate) ? parseFloat(p.tax_rate) : 0
+    const pdfTaxAmount = Math.round(pdfMaterialsTotal * (pdfTaxRate / 100) * 100) / 100
+    const proposalLaborTotal = pdfLaborItems.reduce((sum, l) => sum + (parseFloat(l.customer_price) || 0), 0)
+    const sectionLaborTotal = sections.reduce((sum, s) => sum + (s.include_labor ? (s.labor_items || []).reduce((ss, l) => ss + (parseFloat(l.customer_price) || 0), 0) : 0), 0)
+    const allLaborTotal = proposalLaborTotal + sectionLaborTotal
+    const pdfShippingFee = parseFloat(p?.shipping_fee) || 0
+    const sectionShippingTotal = sections.reduce((sum, s) => sum + (parseFloat(s.shipping_fee) || 0), 0)
+    const totalShipping = pdfShippingFee + sectionShippingTotal
+    const grandTotal = pdfMaterialsTotal + allLaborTotal + pdfTaxAmount + totalShipping
 
     // Load logo once — reused for cover page and header banner
     let logoImg = null
@@ -4024,6 +4041,91 @@ const analyzeDrawing = async () => {
     if (p?.show_cover_page) {
       // Cover page already has all branding — content pages start clean
       yPos = 20
+    } else if (isMfrQuote) {
+      const fmtUsd = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      // Logo (or company name) top-left, company address under it
+      let leftBottom = 24
+      let drewLogo = false
+      if (logoImg) {
+        try {
+          const ratio = Math.min(64 / logoImg.naturalWidth, 24 / logoImg.naturalHeight)
+          const lw = logoImg.naturalWidth * ratio, lh = logoImg.naturalHeight * ratio
+          doc.addImage(logoImg, 'PNG', 14, 12, lw, lh)
+          leftBottom = 12 + lh + 2
+          drewLogo = true
+        } catch { /* fall back to the company name */ }
+      }
+      if (!drewLogo) {
+        doc.setFont(pdfFont, 'bold'); doc.setFontSize(18); doc.setTextColor(30, 30, 30)
+        doc.text(profile?.company_name || proposal?.company || '', 14, 22)
+      }
+      const addrLines = []
+      if (profile?.bill_to_address) addrLines.push(profile.bill_to_address)
+      const mfrCsl = [profile?.bill_to_city, profile?.bill_to_state, profile?.bill_to_zip].filter(Boolean).join(', ')
+      if (mfrCsl) addrLines.push(mfrCsl)
+      if (profile?.license_number) addrLines.push(`Lic #: ${profile.license_number}`)
+      doc.setFont(pdfFont, 'normal'); doc.setFontSize(8); doc.setTextColor(130, 130, 130)
+      addrLines.forEach((ln, i) => doc.text(ln, 14, leftBottom + 4 + i * 4))
+      const leftEnd = leftBottom + 4 + addrLines.length * 4
+      // "Quote" + number + date top-right
+      doc.setFontSize(26); doc.setTextColor(30, 30, 30)
+      doc.text('Quote', pageWidth - 14, 22, { align: 'right' })
+      let rightY = 22
+      if (proposal?.quote_number) { doc.setFontSize(13); rightY += 8; doc.text(`#${proposal.quote_number}`, pageWidth - 14, rightY, { align: 'right' }) }
+      doc.setFontSize(9); doc.setTextColor(100, 100, 100)
+      if (proposal?.contract_number) { rightY += 6; doc.text(`Contract #: ${proposal.contract_number}`, pageWidth - 14, rightY, { align: 'right' }) }
+      rightY += 6
+      doc.text(new Date().toLocaleDateString('en-US'), pageWidth - 14, rightY, { align: 'right' })
+      yPos = Math.max(leftEnd, rightY, 36) + 14
+
+      // Prepared For / Sales Rep columns + grey TOTAL box
+      const infoCol = (x, label, vals, width) => {
+        doc.setFont(pdfFont, 'bold'); doc.setFontSize(9); doc.setTextColor(30, 30, 30)
+        doc.text(label, x, yPos)
+        doc.setFont(pdfFont, 'normal'); doc.setTextColor(70, 70, 70)
+        let cy = yPos + 6
+        for (const v of vals.filter(Boolean)) for (const ln of doc.splitTextToSize(String(v), width)) { doc.text(ln, x, cy); cy += 4.5 }
+        return cy
+      }
+      const prepEnd = infoCol(14, 'Prepared For', [proposal?.company, proposal?.client_name, proposal?.client_email, clientAddress], 56)
+      const repEnd = proposal?.rep_name || proposal?.rep_email
+        ? infoCol(76, 'Sales Rep', [proposal?.rep_name, proposal?.rep_title, proposal?.rep_email, proposal?.rep_phone], 52)
+        : yPos
+      let boxEnd = yPos
+      if (!forceHidePricing) {
+        const bw = 62, bh = 30, bx = pageWidth - 14 - bw, by = yPos - 5
+        doc.setFillColor(MFR_GREY[0], MFR_GREY[1], MFR_GREY[2]); doc.rect(bx, by, bw, bh, 'F')
+        doc.setFont(pdfFont, 'bold'); doc.setFontSize(10); doc.setTextColor(30, 30, 30)
+        doc.text('TOTAL', bx + 4, by + 7)
+        doc.setFont(pdfFont, 'normal'); doc.setFontSize(18)
+        doc.text(fmtUsd(grandTotal), bx + bw - 4, by + 19, { align: 'right' })
+        if (proposal?.quote_expires_at) {
+          doc.setFont(pdfFont, 'bold'); doc.setFontSize(8)
+          doc.text(`Expires: ${new Date(proposal.quote_expires_at + 'T00:00:00').toLocaleDateString('en-US')}`, bx + bw - 4, by + 26, { align: 'right' })
+        }
+        boxEnd = by + bh
+      }
+      yPos = Math.max(prepEnd, repEnd, boxEnd) + 6
+
+      // Project bar, with the partner tier (and registered deal) on the right when one applies
+      const tierBar = !(p?.hide_material_prices || p?.lump_sum_pricing) && lineItems.length > 0 && activeTier
+      doc.setFillColor(MFR_GREY[0], MFR_GREY[1], MFR_GREY[2]); doc.rect(14, yPos, pageWidth - 28, 7, 'F')
+      doc.setFont(pdfFont, 'bold'); doc.setFontSize(8); doc.setTextColor(60, 60, 60)
+      doc.text('Project', 17, yPos + 4.8)
+      if (tierBar) doc.text('Partner Pricing', pageWidth / 2 + 4, yPos + 4.8)
+      doc.setFont(pdfFont, 'normal'); doc.setFontSize(10); doc.setTextColor(30, 30, 30)
+      const projLines = doc.splitTextToSize(proposal?.proposal_name || 'Proposal', pageWidth / 2 - 24)
+      doc.text(projLines, 17, yPos + 13)
+      let tierLines = []
+      if (tierBar) {
+        const reg = partnerPricing.deal_reg_number || dealRegPoints
+          ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${dealRegPoints ? ` (+${dealRegPoints}% off MSRP)` : ''}`
+          : ''
+        doc.setFontSize(9)
+        tierLines = doc.splitTextToSize(`${activeTier.name}${reg}`, pageWidth / 2 - 22)
+        doc.text(tierLines, pageWidth / 2 + 4, yPos + 13)
+      }
+      yPos += 13 + (Math.max(projLines.length, tierLines.length, 1) - 1) * 5 + 9
     } else {
       if (isFullLogo && logoImg) {
         // Full-width logo: fit logo to full page width, no color bar
@@ -4153,12 +4255,15 @@ const analyzeDrawing = async () => {
     if (lineItems.length > 0) {
       // Start pricing on a new page if we're past the halfway point — avoids orphaned headings
       if (yPos > pageHeight * 0.55) { doc.addPage(); yPos = 20 }
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-      doc.text('Materials & Pricing', 14, yPos)
-      yPos += 6
-      // Manufacturer partner quote: name the tier (and registered deal) above the table
+      if (!isMfrQuote) {
+        doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+        doc.text('Materials & Pricing', 14, yPos)
+        yPos += 6
+      }
+      // Manufacturer partner quote: name the tier (and registered deal) above the table — in the
+      // clean layout it's already in the Project bar, unless a cover page replaced that header
       const tierPdf = !isLumpSum && activeTier
-      if (tierPdf) {
+      if (tierPdf && (!isMfrQuote || p?.show_cover_page)) {
         const reg = partnerPricing.deal_reg_number || dealRegPoints
           ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${dealRegPoints ? ` (+${dealRegPoints}% off MSRP)` : ''}`
           : ''
@@ -4190,10 +4295,75 @@ const analyzeDrawing = async () => {
         : showMsrpCol
           ? [item.item_name, partCell(item), item.quantity, item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
           : [item.item_name, partCell(item), item.quantity, fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
-      const emptyFiller = isLumpSum ? 1 : tierPdf ? 5 : showMsrpCol ? 4 : 3
+      // Clean manufacturer layout: Qty first, one Item cell with the bold Part # (blue + clickable when it has a
+      // spec sheet) over the item name, money right-aligned
+      const mfrItemCell = (item) => {
+        const part = String(item.part_number_sku || '').trim()
+        const name = String(item.item_name || '').trim()
+        return { content: [part, name].filter(Boolean).join('\n') || '—', stackPart: part, stackName: name, partUrl: part ? specUrlFor(specMap, part) : null }
+      }
+      const mfrHead = isLumpSum
+        ? [['Qty', 'Item', ...complianceCols]]
+        : tierPdf
+          ? [['Qty', 'Item', 'MSRP', 'Discount', 'Dealer Price', 'Amount', ...complianceCols]]
+        : showMsrpCol
+          ? [['Qty', 'Item', 'MSRP', 'Rate', 'Amount', ...complianceCols]]
+          : [['Qty', 'Item', 'Rate', 'Amount', ...complianceCols]]
+      const mfrRow = (item) => isLumpSum
+        ? [item.quantity, mfrItemCell(item), ...complianceRow(item)]
+        : tierPdf
+          ? [item.quantity, mfrItemCell(item), item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtPct(item), fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
+        : showMsrpCol
+          ? [item.quantity, mfrItemCell(item), item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
+          : [item.quantity, mfrItemCell(item), fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
+      const mfrMoneyEnd = mfrHead[0].length - complianceCols.length
+      const emptyFiller = isMfrQuote
+        ? (isLumpSum ? 1 : tierPdf ? 4 : showMsrpCol ? 3 : 2)
+        : (isLumpSum ? 1 : tierPdf ? 5 : showMsrpCol ? 4 : 3)
       const pdfFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Section Total', fmtMoney(total)]]
       const pdfMatFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Materials Total', fmtMoney(total)]]
       const tableStyles = { theme: freshPdfStriped ? 'striped' : 'plain', headStyles: { fillColor: hdrFill, textColor: hdrText }, footStyles: { fillColor: hdrFill, textColor: hdrText, fontStyle: 'bold' }, alternateRowStyles: freshPdfStriped ? { fillColor: [245, 245, 245] } : { fillColor: [255, 255, 255] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
+      // Material tables only (labor tables keep tableStyles)
+      const matTableStyles = !isMfrQuote ? tableStyles : {
+        theme: 'plain',
+        headStyles: { fillColor: MFR_GREY, textColor: [60, 60, 60], fontStyle: 'bold', fontSize: 8 },
+        footStyles: { fillColor: MFR_GREY, textColor: [30, 30, 30], fontStyle: 'bold' },
+        styles: { fontSize: 9, textColor: [40, 40, 40], valign: 'top', cellPadding: { top: 3, bottom: 3, left: 2.5, right: 2.5 }, lineColor: [225, 225, 225], lineWidth: { bottom: 0.2 } },
+        columnStyles: { 0: { cellWidth: 14 } },
+        margin: { left: 14, right: 14, bottom: 18 },
+        showFoot: 'lastPage',
+        didParseCell: (d) => {
+          const i = d.column.index
+          if (i === 0) d.cell.styles.halign = 'center'
+          else if (i >= 2 && i < mfrMoneyEnd) d.cell.styles.halign = 'right'
+        },
+        willDrawCell: (d) => { if (d.section === 'body' && d.cell.raw?.stackPart !== undefined) d.cell.text = [] },
+        didDrawCell: (d) => {
+          const r = d.section === 'body' && d.cell.raw
+          if (!r || r.stackPart === undefined) return
+          const c = d.cell
+          const x = c.x + c.padding('left'), w = c.width - c.padding('left') - c.padding('right')
+          const fs = c.styles.fontSize, lh = fs * 0.3528 * 1.15
+          let ty = c.y + c.padding('top')
+          doc.setFontSize(fs)
+          if (!r.stackPart && !r.stackName) { doc.setFont(pdfFont, 'normal'); doc.setTextColor(40, 40, 40); doc.text('—', x, ty, { baseline: 'top' }); return }
+          if (r.stackPart) {
+            doc.setFont(pdfFont, 'bold')
+            if (r.partUrl) doc.setTextColor(PDF_LINK_RGB[0], PDF_LINK_RGB[1], PDF_LINK_RGB[2]); else doc.setTextColor(30, 30, 30)
+            for (const ln of doc.splitTextToSize(r.stackPart, w)) {
+              doc.text(ln, x, ty, { baseline: 'top' })
+              if (r.partUrl) doc.link(x, ty, doc.getTextWidth(ln), lh, { url: r.partUrl })
+              ty += lh
+            }
+          }
+          if (r.stackName) {
+            doc.setFont(pdfFont, 'normal'); doc.setTextColor(100, 100, 100)
+            for (const ln of doc.splitTextToSize(r.stackName, w)) { doc.text(ln, x, ty, { baseline: 'top' }); ty += lh }
+          }
+        },
+      }
+      const matHead = isMfrQuote ? mfrHead : pdfHead
+      const matRow = isMfrQuote ? mfrRow : pdfRow
 
       const renderPdfSection = (section) => {
         const secItems = lineItems.filter(l => l.section_id === section.id)
@@ -4209,7 +4379,7 @@ const analyzeDrawing = async () => {
         doc.text(section.name || 'Untitled Section', 17, yPos + 5.5)
         yPos += 10
         if (secItems.length > 0) {
-          autoTable(doc, { startY: yPos, head: pdfHead, body: secItems.map(pdfRow), ...tableStyles, showFoot: false })
+          autoTable(doc, { startY: yPos, head: matHead, body: secItems.map(matRow), ...matTableStyles, showFoot: false })
           yPos = doc.lastAutoTable.finalY + 4
         }
         if (secLabor.length > 0) {
@@ -4249,7 +4419,7 @@ const analyzeDrawing = async () => {
           doc.line(14, yPos + 6, pageWidth - 14, yPos + 6)
           yPos += 8
           const unsecTotal = unsectioned.reduce((s, i) => s + (i.customer_price_total || 0), 0)
-          autoTable(doc, { startY: yPos, head: pdfHead, body: unsectioned.map(pdfRow), ...(isLumpSum ? {} : { foot: pdfFoot(unsecTotal) }), ...tableStyles })
+          autoTable(doc, { startY: yPos, head: matHead, body: unsectioned.map(matRow), ...(isLumpSum ? {} : { foot: pdfFoot(unsecTotal) }), ...matTableStyles })
           yPos = doc.lastAutoTable.finalY + 8
         }
 
@@ -4292,21 +4462,10 @@ const analyzeDrawing = async () => {
         }
       } else {
         // No sections — original flat render
-        autoTable(doc, { startY: yPos, head: pdfHead, body: lineItems.map(pdfRow), ...(isLumpSum ? {} : { foot: pdfMatFoot(materialsTotal) }), ...tableStyles })
+        autoTable(doc, { startY: yPos, head: matHead, body: lineItems.map(matRow), ...(isLumpSum ? {} : { foot: pdfMatFoot(materialsTotal) }), ...matTableStyles })
       }
     }
 
-    const pdfLaborItems = p?.labor_items || []
-    const pdfMaterialsTotal = lineItems.reduce((sum, item) => sum + (item.customer_price_total || 0), 0)
-    const pdfTaxRate = (!p?.tax_exempt && p?.tax_rate) ? parseFloat(p.tax_rate) : 0
-    const pdfTaxAmount = Math.round(pdfMaterialsTotal * (pdfTaxRate / 100) * 100) / 100
-    const proposalLaborTotal = pdfLaborItems.reduce((sum, l) => sum + (parseFloat(l.customer_price) || 0), 0)
-    const sectionLaborTotal = sections.reduce((sum, s) => sum + (s.include_labor ? (s.labor_items || []).reduce((ss, l) => ss + (parseFloat(l.customer_price) || 0), 0) : 0), 0)
-    const allLaborTotal = proposalLaborTotal + sectionLaborTotal
-    const pdfShippingFee = parseFloat(p?.shipping_fee) || 0
-    const sectionShippingTotal = sections.reduce((sum, s) => sum + (parseFloat(s.shipping_fee) || 0), 0)
-    const totalShipping = pdfShippingFee + sectionShippingTotal
-    const grandTotal = pdfMaterialsTotal + allLaborTotal + pdfTaxAmount + totalShipping
 
     if (p?.lump_sum_labor && proposalLaborTotal > 0 && pdfLaborItems.some(l => l.role)) {
       const generalLaborHours = pdfLaborItems.filter(l => l.role).reduce((s, l) => s + (parseFloat(l.quantity) || 0), 0)
@@ -4368,7 +4527,7 @@ const analyzeDrawing = async () => {
       doc.line(summaryX, yPos, pageWidth - 14, yPos)
       yPos += 6
       doc.setFontSize(10); doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60)
-      doc.text('Materials Total:', summaryX, yPos)
+      doc.text(isMfrQuote ? 'Subtotal:' : 'Materials Total:', summaryX, yPos)
       doc.text(`$${pdfMaterialsTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
       yPos += 7
       if (allLaborTotal > 0) {
@@ -4386,12 +4545,21 @@ const analyzeDrawing = async () => {
         doc.text(`$${sl.amt.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
         yPos += 7
       }
+      if (isMfrQuote) {
+        // Grey Total bar
+        doc.setFillColor(MFR_GREY[0], MFR_GREY[1], MFR_GREY[2])
+        doc.rect(summaryX - 4, yPos - 3, pageWidth - 14 - (summaryX - 4), 9, 'F')
+        doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(30, 30, 30)
+        doc.text('Total', summaryX, yPos + 3)
+        doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - 16, yPos + 3, { align: 'right' })
+      } else {
       doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
       doc.line(summaryX, yPos - 2, pageWidth - 14, yPos - 2)
       doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
       doc.text('Grand Total:', summaryX, yPos + 4)
       doc.setTextColor(200, 98, 42)
       doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos + 4, { align: 'right' })
+      }
     }
 
     const renderSignatureBlock = (doc, startY) => {
@@ -4407,7 +4575,7 @@ const analyzeDrawing = async () => {
 
     // Signature always appears right after pricing — before T&C and Warranty
     let sigY = yPos + 20
-    if (sigY + 70 > pageHeight) { doc.addPage(); sigY = 20 }
+    if (sigY + 70 > pageHeight - (isMfrQuote ? 16 : 0)) { doc.addPage(); sigY = 20 }  // manufacturer quotes keep clear of the page footer
     renderSignatureBlock(doc, sigY)
 
     const pdfWarrantyTemplates = freshOrg?.warranty_templates || profile?.organizations?.warranty_templates || []
@@ -4569,6 +4737,21 @@ const analyzeDrawing = async () => {
           if (photos[i].caption) { doc.setFontSize(8); doc.setFont(pdfFont, 'normal'); doc.setTextColor(100, 100, 100); doc.text(photos[i].caption, photoX, photoY + photoHeight + 4, { maxWidth: photoWidth }) }
           if (i % 2 === 0) { photoX = photoX + photoWidth + 14 } else { photoX = 14; photoY = photoY + photoHeight + 16; if (photoY > 250) { doc.addPage(); photoY = 20 } }
         } catch (e) { console.error('Photo load error:', e) }
+      }
+    }
+
+    // Manufacturer quotes: footer on every page (skips the cover page)
+    if (isMfrQuote) {
+      const pageCount = doc.getNumberOfPages()
+      const firstPage = p?.show_cover_page ? 2 : 1
+      const contact = proposal?.rep_email ? ` Questions? Contact ${proposal.rep_email}.` : ''
+      for (let i = firstPage; i <= pageCount; i++) {
+        doc.setPage(i)
+        doc.setDrawColor(225, 225, 225); doc.setLineWidth(0.2); doc.line(14, pageHeight - 13, pageWidth - 14, pageHeight - 13)
+        doc.setFont(pdfFont, 'normal'); doc.setFontSize(7.5); doc.setTextColor(130, 130, 130)
+        doc.text(`Unless otherwise noted, all prices are in US dollars.${contact}`, 14, pageHeight - 8, { maxWidth: pageWidth - 80 })
+        const pageLabel = `Page ${i - firstPage + 1} of ${pageCount - firstPage + 1}`
+        doc.text(proposal?.quote_number ? `Quote #${proposal.quote_number}  ·  ${pageLabel}` : pageLabel, pageWidth - 14, pageHeight - 8, { align: 'right' })
       }
     }
     return doc
