@@ -37,12 +37,19 @@ export default function PartnerPricingBar({ tiers, pricing, clientTierId, active
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-[180px] flex-1">
           <label className="text-fp-muted text-xs mb-1 block" htmlFor="pp-tier">Partner tier</label>
-          <select id="pp-tier" className={`${input} w-full`} disabled={!canEdit}
-            value={quotedTierId || ''}
-            onChange={e => onSave({ pricing_tier_id: e.target.value || null })}>
-            <option value="">{clientTierId ? `Partner's tier (${tierName(clientTierId)})` : 'MSRP (no tier)'}</option>
-            {tiers.map(t => <option key={t.id} value={t.id}>{t.name} — {t.default_discount_percent}% off</option>)}
-          </select>
+          {/* Drawn by us, not the OS: on some Windows machines the native box showed the value unreadably */}
+          <div className="relative">
+            <select id="pp-tier" className={`${input} w-full appearance-none pr-8`} disabled={!canEdit}
+              style={{ color: 'var(--fp-text)', backgroundColor: 'var(--fp-inset)', WebkitTextFillColor: 'var(--fp-text)' }}
+              value={quotedTierId || ''}
+              onChange={e => onSave({ pricing_tier_id: e.target.value || null })}>
+              <option value="">{clientTierId ? `Partner's tier (${tierName(clientTierId)})` : 'MSRP (no tier)'}</option>
+              {tiers.map(t => <option key={t.id} value={t.id}>{t.name} — {t.default_discount_percent}% off</option>)}
+            </select>
+            <svg aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-fp-muted" viewBox="0 0 20 20" fill="currentColor">
+              <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+            </svg>
+          </div>
         </div>
         <div className="w-40">
           <label className="text-fp-muted text-xs mb-1 block" htmlFor="pp-reg">Deal registration #</label>
