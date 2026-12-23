@@ -18,6 +18,7 @@ body {
   --fp-text:      #ffffff;
   --fp-muted:     #8A9AB0;
   --fp-brand:     #C8622A;
+  color-scheme: dark;
 }
 
 [data-theme="light"] {
@@ -29,6 +30,13 @@ body {
   --fp-text:      #0F172A;
   --fp-muted:     #64748B;
   --fp-brand:     #C8622A;
+  color-scheme: light;
+}
+
+/* Windows draws dropdown lists with the OS colors: without these the options were white text on white */
+select option, select optgroup {
+  background-color: var(--fp-card);
+  color: var(--fp-text);
 }
 
 @theme inline {
