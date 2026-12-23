@@ -4334,10 +4334,23 @@ const analyzeDrawing = async () => {
       const pdfFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Section Total', fmtMoney(total)]]
       const pdfMatFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Materials Total', fmtMoney(total)]]
       const tableStyles = { theme: freshPdfStriped ? 'striped' : 'plain', headStyles: { fillColor: hdrFill, textColor: hdrText }, footStyles: { fillColor: hdrFill, textColor: hdrText, fontStyle: 'bold' }, alternateRowStyles: freshPdfStriped ? { fillColor: [245, 245, 245] } : { fillColor: [255, 255, 255] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
+      // Clean item cell: part # + item name at 9pt, description a size smaller. Measured here so the row
+      // height fits the real text (autoTable alone would size everything at one font size).
+      const STACK_FS = 9, DESC_FS = 8, DESC_GAP = 0.6
+      const lineH = (fs) => fs * doc.getLineHeightFactor() / doc.internal.scaleFactor
+      const measureStack = (r, w) => {
+        doc.setFontSize(STACK_FS)
+        doc.setFont(pdfFont, 'bold'); const part = r.stackPart ? doc.splitTextToSize(r.stackPart, w) : []
+        doc.setFont(pdfFont, 'normal'); const name = r.stackName ? doc.splitTextToSize(r.stackName, w) : []
+        doc.setFontSize(DESC_FS); const desc = r.stackDesc ? doc.splitTextToSize(r.stackDesc, w) : []
+        const lh = lineH(STACK_FS), dlh = lineH(DESC_FS)
+        const height = Math.max(1, part.length + name.length) * lh + (desc.length ? DESC_GAP + desc.length * dlh : 0)
+        return { part, name, desc, lh, dlh, height }
+      }
       // Material tables only (labor tables keep tableStyles)
       const matTableStyles = !isCleanQuote ? tableStyles : {
         theme: 'plain',
-        headStyles: { fillColor: MFR_STRONG, textColor: MFR_STRONG_TXT, fontStyle: 'bold', fontSize: 8 },
+        headStyles: { fillColor: MFR_STRONG, textColor: MFR_STRONG_TXT, fontStyle: 'normal', fontSize: 10 },
         footStyles: { fillColor: MFR_GREY, textColor: [30, 30, 30], fontStyle: 'bold' },
         styles: { fontSize: 9, textColor: [40, 40, 40], valign: 'top', cellPadding: { top: 3, bottom: 3, left: 2.5, right: 2.5 }, lineColor: [225, 225, 225], lineWidth: { bottom: 0.2 } },
         columnStyles: { 0: { cellWidth: 14 } },
@@ -4355,31 +4368,54 @@ const analyzeDrawing = async () => {
           if (!r || r.stackPart === undefined) return
           const c = d.cell
           const x = c.x + c.padding('left'), w = c.width - c.padding('left') - c.padding('right')
-          const fs = c.styles.fontSize, lh = fs * 0.3528 * 1.15
+          const m = measureStack(r, w)
           let ty = c.y + c.padding('top')
-          doc.setFontSize(fs)
-          if (!r.stackPart && !r.stackName && !r.stackDesc) { doc.setFont(pdfFont, 'normal'); doc.setTextColor(40, 40, 40); doc.text('—', x, ty, { baseline: 'top' }); return }
-          if (r.stackPart) {
+          if (!r.stackPart && !r.stackName && !r.stackDesc) { doc.setFont(pdfFont, 'normal'); doc.setFontSize(STACK_FS); doc.setTextColor(40, 40, 40); doc.text('—', x, ty, { baseline: 'top' }); return }
+          doc.setFontSize(STACK_FS)
+          if (m.part.length) {
             doc.setFont(pdfFont, 'bold')
             if (r.partUrl) doc.setTextColor(PDF_LINK_RGB[0], PDF_LINK_RGB[1], PDF_LINK_RGB[2]); else doc.setTextColor(30, 30, 30)
-            for (const ln of doc.splitTextToSize(r.stackPart, w)) {
+            for (const ln of m.part) {
               doc.text(ln, x, ty, { baseline: 'top' })
-              if (r.partUrl) doc.link(x, ty, doc.getTextWidth(ln), lh, { url: r.partUrl })
-              ty += lh
+              if (r.partUrl) doc.link(x, ty, doc.getTextWidth(ln), m.lh, { url: r.partUrl })
+              ty += m.lh
             }
           }
-          if (r.stackName) {
+          if (m.name.length) {
             doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60)
-            for (const ln of doc.splitTextToSize(r.stackName, w)) { doc.text(ln, x, ty, { baseline: 'top' }); ty += lh }
+            for (const ln of m.name) { doc.text(ln, x, ty, { baseline: 'top' }); ty += m.lh }
           }
-          if (r.stackDesc) {
-            doc.setFont(pdfFont, 'normal'); doc.setTextColor(115, 115, 115)
-            for (const ln of doc.splitTextToSize(r.stackDesc, w)) { doc.text(ln, x, ty, { baseline: 'top' }); ty += lh }
+          if (m.desc.length) {
+            ty += DESC_GAP
+            doc.setFont(pdfFont, 'normal'); doc.setFontSize(DESC_FS); doc.setTextColor(115, 115, 115)
+            for (const ln of m.desc) { doc.text(ln, x, ty, { baseline: 'top' }); ty += m.dlh }
           }
         },
       }
       const matHead = isCleanQuote ? mfrHead : pdfHead
       const matRow = isCleanQuote ? mfrRow : pdfRow
+      // Clean: a quick layout pass on a scratch page fixes the column widths, then each item row gets the
+      // height its stacked text needs at those widths. Classic tables draw as before.
+      const drawMatTable = (opts) => {
+        if (!isCleanQuote) { autoTable(doc, opts); return }
+        const probe = new jsPDF()
+        autoTable(probe, { ...opts, startY: 10, willDrawCell: undefined, didDrawCell: undefined })
+        const widths = probe.lastAutoTable.columns.map(c => c.width)
+        const columnStyles = {}
+        widths.forEach((w, i) => { columnStyles[i] = { ...(opts.columnStyles?.[i] || {}), cellWidth: w } })
+        autoTable(doc, {
+          ...opts, columnStyles,
+          didParseCell: (d) => {
+            opts.didParseCell?.(d)
+            const r = d.section === 'body' && d.cell.raw
+            if (!r || r.stackPart === undefined) return
+            const pad = d.cell.styles.cellPadding
+            const w = widths[d.column.index] - (pad?.left ?? 2.5) - (pad?.right ?? 2.5)
+            d.cell.styles.minCellHeight = measureStack(r, w).height + (pad?.top ?? 3) + (pad?.bottom ?? 3)
+            d.cell.text = ['']
+          },
+        })
+      }
 
       const renderPdfSection = (section) => {
         const secItems = lineItems.filter(l => l.section_id === section.id)
@@ -4395,7 +4431,7 @@ const analyzeDrawing = async () => {
         doc.text(section.name || 'Untitled Section', 17, yPos + 5.5)
         yPos += 10
         if (secItems.length > 0) {
-          autoTable(doc, { startY: yPos, head: matHead, body: secItems.map(matRow), ...matTableStyles, showFoot: false })
+          drawMatTable({ startY: yPos, head: matHead, body: secItems.map(matRow), ...matTableStyles, showFoot: false })
           yPos = doc.lastAutoTable.finalY + 4
         }
         if (secLabor.length > 0) {
@@ -4435,7 +4471,7 @@ const analyzeDrawing = async () => {
           doc.line(14, yPos + 6, pageWidth - 14, yPos + 6)
           yPos += 8
           const unsecTotal = unsectioned.reduce((s, i) => s + (i.customer_price_total || 0), 0)
-          autoTable(doc, { startY: yPos, head: matHead, body: unsectioned.map(matRow), ...(isLumpSum ? {} : { foot: pdfFoot(unsecTotal) }), ...matTableStyles })
+          drawMatTable({ startY: yPos, head: matHead, body: unsectioned.map(matRow), ...(isLumpSum ? {} : { foot: pdfFoot(unsecTotal) }), ...matTableStyles })
           yPos = doc.lastAutoTable.finalY + 8
         }
 
@@ -4478,7 +4514,7 @@ const analyzeDrawing = async () => {
         }
       } else {
         // No sections — original flat render
-        autoTable(doc, { startY: yPos, head: matHead, body: lineItems.map(matRow), ...(isLumpSum || isCleanQuote ? {} : { foot: pdfMatFoot(materialsTotal) }), ...matTableStyles })  // Clean: the Subtotal below covers it
+        drawMatTable({ startY: yPos, head: matHead, body: lineItems.map(matRow), ...(isLumpSum || isCleanQuote ? {} : { foot: pdfMatFoot(materialsTotal) }), ...matTableStyles })  // Clean: the Subtotal below covers it
       }
     }
 
