@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { DEFAULT_MFR_SOW } from '../lib/defaultSow'
-import { fetchSpecSheetMap, specUrlFor, pdfPartCell, pdfLinkHook, PDF_LINK_RGB } from '../lib/specSheet'
+import { fetchSpecSheetMap, specUrlFor, pdfPartCell, pdfLinkHook, PDF_LINK_RGB, fetchDescriptionMap, descriptionFor } from '../lib/specSheet'
 import { ensureOrderForWon } from '../lib/wonOrder'
 import { savePdf, nativeDownload } from '../nativeDownload'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -4281,7 +4281,7 @@ const analyzeDrawing = async () => {
       const materialsTotal = lineItems.reduce((sum, item) => sum + (item.customer_price_total || 0), 0)
       const showMsrpCol = p?.show_msrp && features.msrp
       const showCompliance = features.complianceFields && !!p?.show_compliance
-      const fmtMoney = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+      const fmtMoney = (v) => `$${(v || 0).toLocaleString('en-US', isCleanQuote ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumFractionDigits: 2 })}`
       const complianceCols = showCompliance ? ['Lead Time', 'COO', 'Berry'] : []
       const fmtPct = (item) => { const d = lineDiscount(item); return d == null ? '—' : `${d}%` }
       const pdfHead = isLumpSum
@@ -4304,10 +4304,14 @@ const analyzeDrawing = async () => {
           : [item.item_name, partCell(item), item.quantity, fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
       // Clean manufacturer layout: Qty first, one Item cell with the bold Part # (blue + clickable when it has a
       // spec sheet) over the item name, money right-aligned
+      // Full product description from the Catalog / Product Library (by part number), under the item name
+      const descMap = isCleanQuote ? await fetchDescriptionMap(proposal?.org_id, lineItems.map(i => i.part_number_sku)) : new Map()
       const mfrItemCell = (item) => {
         const part = String(item.part_number_sku || '').trim()
         const name = String(item.item_name || '').trim()
-        return { content: [part, name].filter(Boolean).join('\n') || '—', stackPart: part, stackName: name, partUrl: part ? specUrlFor(specMap, part) : null }
+        let desc = part ? (descriptionFor(descMap, part) || '') : ''
+        if (desc.toLowerCase() === name.toLowerCase()) desc = ''
+        return { content: [part, name, desc].filter(Boolean).join('\n') || '—', stackPart: part, stackName: name, stackDesc: desc, partUrl: part ? specUrlFor(specMap, part) : null }
       }
       const mfrHead = isLumpSum
         ? [['Qty', 'Item', ...complianceCols]]
@@ -4338,6 +4342,7 @@ const analyzeDrawing = async () => {
         styles: { fontSize: 9, textColor: [40, 40, 40], valign: 'top', cellPadding: { top: 3, bottom: 3, left: 2.5, right: 2.5 }, lineColor: [225, 225, 225], lineWidth: { bottom: 0.2 } },
         columnStyles: { 0: { cellWidth: 14 } },
         margin: { left: 14, right: 14, bottom: 18 },
+        rowPageBreak: 'avoid',
         showFoot: 'lastPage',
         didParseCell: (d) => {
           const i = d.column.index
@@ -4353,7 +4358,7 @@ const analyzeDrawing = async () => {
           const fs = c.styles.fontSize, lh = fs * 0.3528 * 1.15
           let ty = c.y + c.padding('top')
           doc.setFontSize(fs)
-          if (!r.stackPart && !r.stackName) { doc.setFont(pdfFont, 'normal'); doc.setTextColor(40, 40, 40); doc.text('—', x, ty, { baseline: 'top' }); return }
+          if (!r.stackPart && !r.stackName && !r.stackDesc) { doc.setFont(pdfFont, 'normal'); doc.setTextColor(40, 40, 40); doc.text('—', x, ty, { baseline: 'top' }); return }
           if (r.stackPart) {
             doc.setFont(pdfFont, 'bold')
             if (r.partUrl) doc.setTextColor(PDF_LINK_RGB[0], PDF_LINK_RGB[1], PDF_LINK_RGB[2]); else doc.setTextColor(30, 30, 30)
@@ -4364,8 +4369,12 @@ const analyzeDrawing = async () => {
             }
           }
           if (r.stackName) {
-            doc.setFont(pdfFont, 'normal'); doc.setTextColor(100, 100, 100)
+            doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60)
             for (const ln of doc.splitTextToSize(r.stackName, w)) { doc.text(ln, x, ty, { baseline: 'top' }); ty += lh }
+          }
+          if (r.stackDesc) {
+            doc.setFont(pdfFont, 'normal'); doc.setTextColor(115, 115, 115)
+            for (const ln of doc.splitTextToSize(r.stackDesc, w)) { doc.text(ln, x, ty, { baseline: 'top' }); ty += lh }
           }
         },
       }
@@ -4469,7 +4478,7 @@ const analyzeDrawing = async () => {
         }
       } else {
         // No sections — original flat render
-        autoTable(doc, { startY: yPos, head: matHead, body: lineItems.map(matRow), ...(isLumpSum ? {} : { foot: pdfMatFoot(materialsTotal) }), ...matTableStyles })
+        autoTable(doc, { startY: yPos, head: matHead, body: lineItems.map(matRow), ...(isLumpSum || isCleanQuote ? {} : { foot: pdfMatFoot(materialsTotal) }), ...matTableStyles })  // Clean: the Subtotal below covers it
       }
     }
 
@@ -4530,26 +4539,28 @@ const analyzeDrawing = async () => {
       const summaryHeight = 16 + (allLaborTotal > 0 ? 7 : 0) + (pdfTaxRate > 0 ? 7 : 0) + shippingLines.length * 7 + 12
       if (yPos + summaryHeight > pageHeight - 20) { doc.addPage(); yPos = 20 }
       const summaryX = pageWidth - 96
+      const sumRight = isCleanQuote ? pageWidth - 16 : pageWidth - 14  // Clean: line up with the Total bar's amount
+      const sumMoney = (v) => `$${(v || 0).toLocaleString('en-US', isCleanQuote ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { minimumFractionDigits: 2 })}`
       doc.setDrawColor(200, 200, 200)
       doc.line(summaryX, yPos, pageWidth - 14, yPos)
       yPos += 6
       doc.setFontSize(10); doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60)
       doc.text(isCleanQuote ? 'Subtotal:' : 'Materials Total:', summaryX, yPos)
-      doc.text(`$${pdfMaterialsTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
+      doc.text(sumMoney(pdfMaterialsTotal), sumRight, yPos, { align: 'right' })
       yPos += 7
       if (allLaborTotal > 0) {
         doc.text('Labor Total:', summaryX, yPos)
-        doc.text(`$${allLaborTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
+        doc.text(sumMoney(allLaborTotal), sumRight, yPos, { align: 'right' })
         yPos += 7
       }
       if (pdfTaxRate > 0) {
         doc.text(`Tax (${pdfTaxRate}% on materials):`, summaryX, yPos)
-        doc.text(`$${pdfTaxAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
+        doc.text(sumMoney(pdfTaxAmount), sumRight, yPos, { align: 'right' })
         yPos += 7
       }
       for (const sl of shippingLines) {
         doc.text(`${sl.label}:`, summaryX, yPos)
-        doc.text(`$${sl.amt.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
+        doc.text(sumMoney(sl.amt), sumRight, yPos, { align: 'right' })
         yPos += 7
       }
       if (isCleanQuote) {

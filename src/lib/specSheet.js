@@ -73,6 +73,30 @@ export async function fetchSpecSheetMap(orgId, partNumbers) {
 
 export const specUrlFor = (map, partNumber) => map?.get(partKey(partNumber)) || null
 
+/** Map of lower-cased part number → product description (Catalog wins over Product Library). Empty map on any error. */
+export async function fetchDescriptionMap(orgId, partNumbers) {
+  const map = new Map()
+  const parts = [...new Set((partNumbers || []).map(p => String(p ?? '').trim()).filter(Boolean))]
+  if (!orgId || !parts.length) return map
+  for (const table of ['product_library', 'products']) {
+    try {
+      for (let i = 0; i < parts.length; i += 150) {
+        const { data, error } = await supabase.from(table)
+          .select('part_number, description, active')
+          .eq('org_id', orgId).not('description', 'is', null).in('part_number', parts.slice(i, i + 150))
+        if (error) break
+        for (const r of [...(data || [])].sort((a, b) => Number(a.active !== false) - Number(b.active !== false))) {
+          const d = String(r.description || '').replace(/\r\n?/g, '\n').trim()
+          if (d) map.set(partKey(r.part_number), d)
+        }
+      }
+    } catch { /* column missing or offline → no descriptions from this table */ }
+  }
+  return map
+}
+
+export const descriptionFor = (map, partNumber) => map?.get(partKey(partNumber)) || null
+
 // ── PDF (jspdf-autotable) ───────────────────────────────────────────────────
 export const PDF_LINK_RGB = [37, 99, 235]
 
