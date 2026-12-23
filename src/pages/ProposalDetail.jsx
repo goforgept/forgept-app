@@ -4392,7 +4392,9 @@ const analyzeDrawing = async () => {
           }
         },
       }
-      const matHead = isCleanQuote ? mfrHead : pdfHead
+      // Clean: keep multi-word headers ("Dealer Price", "Lead Time") on one line so the header bar stays slim —
+      // a non-breaking space stops autoTable wrapping them and sizes the column to fit
+      const matHead = isCleanQuote ? mfrHead.map(row => row.map(t => typeof t === 'string' ? t.replace(/ /g, '\u00A0') : t)) : pdfHead
       const matRow = isCleanQuote ? mfrRow : pdfRow
       // Clean: a quick layout pass on a scratch page fixes the column widths, then each item row gets the
       // height its stacked text needs at those widths. Classic tables draw as before.
