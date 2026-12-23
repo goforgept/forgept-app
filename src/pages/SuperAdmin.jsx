@@ -642,9 +642,14 @@ export default function SuperAdmin() {
   }
 
   const saveOrgSettings = async (orgId) => {
+    // Turning an org into a manufacturer starts it on the Clean quote layout, unless it already picked a non-default style
+    const prevOrg = orgs.find(o => o.id === orgId)
+    const startClean = orgForm.org_type === 'manufacturer' && prevOrg?.org_type !== 'manufacturer'
+      && (!prevOrg?.pdf_header_style || prevOrg.pdf_header_style === 'compact')
     const { error } = await supabase.from('organizations').update({
       name: orgForm.name || undefined,
       org_type: orgForm.org_type,
+      ...(startClean ? { pdf_header_style: 'clean' } : {}),
       designer_allowed_manufacturers: orgForm.designer_allowed_manufacturers?.length ? orgForm.designer_allowed_manufacturers : null,
       designer_enabled_industries: orgForm.designer_enabled_industries?.length ? orgForm.designer_enabled_industries : null,
       enabled_catalogs: orgForm.enabled_catalogs?.length ? orgForm.enabled_catalogs : [],

@@ -226,6 +226,27 @@ export default function ProposalsTab({
               </button>
             </div>
             <div>
+              <p className="text-fp-text text-sm font-semibold mb-1">Quote Layout</p>
+              <p className="text-fp-muted text-xs mb-3">How proposal PDFs are laid out. Color Bands above sets whether it uses your brand color or grey.</p>
+              <div className="flex gap-2">
+                {[
+                  { value: 'classic', label: 'Classic', desc: 'Color header banner, separate Part # column' },
+                  { value: 'clean', label: 'Clean', desc: 'Quote-style header, TOTAL box, part # over item name' },
+                ].map(opt => {
+                  const active = opt.value === 'clean' ? pdfHeaderStyle === 'clean' : pdfHeaderStyle !== 'clean'
+                  return (
+                    <button key={opt.value} disabled={readOnly}
+                      onClick={readOnly || active ? undefined : () => onChangePdfHeaderStyle?.(opt.value === 'clean' ? 'clean' : 'compact')}
+                      className={`flex-1 px-4 py-2.5 rounded-lg text-sm font-medium transition-colors border text-left ${readOnly ? 'opacity-50 cursor-not-allowed' : ''} ${active ? 'bg-fp-brand text-white border-fp-brand' : 'bg-fp-bg text-fp-muted hover:text-fp-text border-fp-border'}`}>
+                      <span className="block font-semibold">{opt.label}</span>
+                      <span className={`block text-xs mt-0.5 ${active ? 'text-white/70' : 'text-fp-muted'}`}>{opt.desc}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            {pdfHeaderStyle !== 'clean' && (
+            <div>
               <p className="text-fp-text text-sm font-semibold mb-1">PDF Logo Size</p>
               <p className="text-fp-muted text-xs mb-3">Controls how much space your logo gets in PDF document headers.</p>
               <div className="flex gap-2">
@@ -242,6 +263,7 @@ export default function ProposalsTab({
                 ))}
               </div>
             </div>
+            )}
           </div>
         </div>
       )}

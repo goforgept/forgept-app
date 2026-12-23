@@ -3905,17 +3905,24 @@ const analyzeDrawing = async () => {
     if (forceHidePricing) p = { ...p, hide_material_prices: true, lump_sum_pricing: true, hide_labor_breakdown: true }
     const colorHeadersVal = freshOrg?.pdf_color_headers ?? profile?.organizations?.pdf_color_headers
     const freshColorHeaders = colorHeadersVal !== false
-    // Manufacturer quotes use a clean distributor-style layout: light grey bars, stacked Part # / item cell,
-    // TOTAL box and a page footer. Integrator PDFs are unchanged.
-    const isMfrQuote = orgType === 'manufacturer'
-    const MFR_GREY = [236, 236, 236]
-    const freshPdfStriped = freshColorHeaders && !isMfrQuote
+    // Header style (Settings → Proposals): 'clean' is the distributor-style quote layout (stacked Part # / item
+    // cell, TOTAL box, page footer); compact / large / full-logo are the classic layout.
+    const hdrStyle = freshOrg?.pdf_header_style || profile?.organizations?.pdf_header_style || 'compact'
+    const isCleanQuote = hdrStyle === 'clean'
+    const freshPdfStriped = freshColorHeaders && !isCleanQuote
     const doc = new jsPDF()
     const pageWidth = doc.internal.pageSize.getWidth()
     const pageHeight = doc.internal.pageSize.getHeight()
     const primaryRgb = hexToRgb(freshOrg?.primary_color || profile?.primary_color || '#0F1C2E')
-    const hdrFill = isMfrQuote ? MFR_GREY : freshColorHeaders ? primaryRgb : [225, 225, 225]
-    const hdrText = isMfrQuote ? [60, 60, 60] : freshColorHeaders ? [255, 255, 255] : [30, 30, 30]
+    // Clean layout colors: brand color when Color Bands is on (dark text on light brands), grey when off
+    const rgbLum = (c) => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const brandIsLight = rgbLum(primaryRgb) > 0.4
+    const MFR_STRONG = freshColorHeaders ? primaryRgb : [236, 236, 236]
+    const MFR_STRONG_TXT = freshColorHeaders ? (brandIsLight ? [30, 30, 30] : [255, 255, 255]) : [60, 60, 60]
+    const MFR_GREY = freshColorHeaders ? primaryRgb.map(v => Math.round(255 - (255 - v) * 0.12)) : [236, 236, 236]
+    const MFR_TITLE = freshColorHeaders && !brandIsLight ? primaryRgb : [30, 30, 30]
+    const hdrFill = isCleanQuote ? MFR_STRONG : freshColorHeaders ? primaryRgb : [225, 225, 225]
+    const hdrText = isCleanQuote ? MFR_STRONG_TXT : freshColorHeaders ? [255, 255, 255] : [30, 30, 30]
 
     // Totals (computed up front so the manufacturer header's TOTAL box can show the grand total)
     const pdfLaborItems = p?.labor_items || []
@@ -3941,7 +3948,6 @@ const analyzeDrawing = async () => {
     }
 
     // Resolve header style (needed by both cover page and content page header)
-    const hdrStyle = freshOrg?.pdf_header_style || profile?.organizations?.pdf_header_style || 'compact'
     const isFullLogo = hdrStyle === 'full-logo'
     const isPropLarge = hdrStyle === 'large'
 
@@ -4041,7 +4047,7 @@ const analyzeDrawing = async () => {
     if (p?.show_cover_page) {
       // Cover page already has all branding — content pages start clean
       yPos = 20
-    } else if (isMfrQuote) {
+    } else if (isCleanQuote) {
       const fmtUsd = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
       // Logo (or company name) top-left, company address under it
       let leftBottom = 24
@@ -4068,8 +4074,9 @@ const analyzeDrawing = async () => {
       addrLines.forEach((ln, i) => doc.text(ln, 14, leftBottom + 4 + i * 4))
       const leftEnd = leftBottom + 4 + addrLines.length * 4
       // "Quote" + number + date top-right
-      doc.setFontSize(26); doc.setTextColor(30, 30, 30)
+      doc.setFontSize(26); doc.setTextColor(MFR_TITLE[0], MFR_TITLE[1], MFR_TITLE[2])
       doc.text('Quote', pageWidth - 14, 22, { align: 'right' })
+      doc.setTextColor(30, 30, 30)
       let rightY = 22
       if (proposal?.quote_number) { doc.setFontSize(13); rightY += 8; doc.text(`#${proposal.quote_number}`, pageWidth - 14, rightY, { align: 'right' }) }
       doc.setFontSize(9); doc.setTextColor(100, 100, 100)
@@ -4255,7 +4262,7 @@ const analyzeDrawing = async () => {
     if (lineItems.length > 0) {
       // Start pricing on a new page if we're past the halfway point — avoids orphaned headings
       if (yPos > pageHeight * 0.55) { doc.addPage(); yPos = 20 }
-      if (!isMfrQuote) {
+      if (!isCleanQuote) {
         doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
         doc.text('Materials & Pricing', 14, yPos)
         yPos += 6
@@ -4263,7 +4270,7 @@ const analyzeDrawing = async () => {
       // Manufacturer partner quote: name the tier (and registered deal) above the table — in the
       // clean layout it's already in the Project bar, unless a cover page replaced that header
       const tierPdf = !isLumpSum && activeTier
-      if (tierPdf && (!isMfrQuote || p?.show_cover_page)) {
+      if (tierPdf && (!isCleanQuote || p?.show_cover_page)) {
         const reg = partnerPricing.deal_reg_number || dealRegPoints
           ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${dealRegPoints ? ` (+${dealRegPoints}% off MSRP)` : ''}`
           : ''
@@ -4317,16 +4324,16 @@ const analyzeDrawing = async () => {
           ? [item.quantity, mfrItemCell(item), item.msrp_unit ? fmtMoney(item.msrp_unit) : '—', fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
           : [item.quantity, mfrItemCell(item), fmtMoney(item.customer_price_unit), fmtMoney(item.customer_price_total), ...complianceRow(item)]
       const mfrMoneyEnd = mfrHead[0].length - complianceCols.length
-      const emptyFiller = isMfrQuote
+      const emptyFiller = isCleanQuote
         ? (isLumpSum ? 1 : tierPdf ? 4 : showMsrpCol ? 3 : 2)
         : (isLumpSum ? 1 : tierPdf ? 5 : showMsrpCol ? 4 : 3)
       const pdfFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Section Total', fmtMoney(total)]]
       const pdfMatFoot = (total) => [['', ...Array(emptyFiller - 1).fill(''), 'Materials Total', fmtMoney(total)]]
       const tableStyles = { theme: freshPdfStriped ? 'striped' : 'plain', headStyles: { fillColor: hdrFill, textColor: hdrText }, footStyles: { fillColor: hdrFill, textColor: hdrText, fontStyle: 'bold' }, alternateRowStyles: freshPdfStriped ? { fillColor: [245, 245, 245] } : { fillColor: [255, 255, 255] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
       // Material tables only (labor tables keep tableStyles)
-      const matTableStyles = !isMfrQuote ? tableStyles : {
+      const matTableStyles = !isCleanQuote ? tableStyles : {
         theme: 'plain',
-        headStyles: { fillColor: MFR_GREY, textColor: [60, 60, 60], fontStyle: 'bold', fontSize: 8 },
+        headStyles: { fillColor: MFR_STRONG, textColor: MFR_STRONG_TXT, fontStyle: 'bold', fontSize: 8 },
         footStyles: { fillColor: MFR_GREY, textColor: [30, 30, 30], fontStyle: 'bold' },
         styles: { fontSize: 9, textColor: [40, 40, 40], valign: 'top', cellPadding: { top: 3, bottom: 3, left: 2.5, right: 2.5 }, lineColor: [225, 225, 225], lineWidth: { bottom: 0.2 } },
         columnStyles: { 0: { cellWidth: 14 } },
@@ -4362,8 +4369,8 @@ const analyzeDrawing = async () => {
           }
         },
       }
-      const matHead = isMfrQuote ? mfrHead : pdfHead
-      const matRow = isMfrQuote ? mfrRow : pdfRow
+      const matHead = isCleanQuote ? mfrHead : pdfHead
+      const matRow = isCleanQuote ? mfrRow : pdfRow
 
       const renderPdfSection = (section) => {
         const secItems = lineItems.filter(l => l.section_id === section.id)
@@ -4527,7 +4534,7 @@ const analyzeDrawing = async () => {
       doc.line(summaryX, yPos, pageWidth - 14, yPos)
       yPos += 6
       doc.setFontSize(10); doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60)
-      doc.text(isMfrQuote ? 'Subtotal:' : 'Materials Total:', summaryX, yPos)
+      doc.text(isCleanQuote ? 'Subtotal:' : 'Materials Total:', summaryX, yPos)
       doc.text(`$${pdfMaterialsTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
       yPos += 7
       if (allLaborTotal > 0) {
@@ -4545,11 +4552,12 @@ const analyzeDrawing = async () => {
         doc.text(`$${sl.amt.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
         yPos += 7
       }
-      if (isMfrQuote) {
+      if (isCleanQuote) {
         // Grey Total bar
-        doc.setFillColor(MFR_GREY[0], MFR_GREY[1], MFR_GREY[2])
+        doc.setFillColor(MFR_STRONG[0], MFR_STRONG[1], MFR_STRONG[2])
         doc.rect(summaryX - 4, yPos - 3, pageWidth - 14 - (summaryX - 4), 9, 'F')
-        doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(30, 30, 30)
+        const totTxt = freshColorHeaders ? MFR_STRONG_TXT : [30, 30, 30]
+        doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(totTxt[0], totTxt[1], totTxt[2])
         doc.text('Total', summaryX, yPos + 3)
         doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - 16, yPos + 3, { align: 'right' })
       } else {
@@ -4575,7 +4583,7 @@ const analyzeDrawing = async () => {
 
     // Signature always appears right after pricing — before T&C and Warranty
     let sigY = yPos + 20
-    if (sigY + 70 > pageHeight - (isMfrQuote ? 16 : 0)) { doc.addPage(); sigY = 20 }  // manufacturer quotes keep clear of the page footer
+    if (sigY + 70 > pageHeight - (isCleanQuote ? 16 : 0)) { doc.addPage(); sigY = 20 }  // clean layout keeps clear of the page footer
     renderSignatureBlock(doc, sigY)
 
     const pdfWarrantyTemplates = freshOrg?.warranty_templates || profile?.organizations?.warranty_templates || []
@@ -4740,8 +4748,8 @@ const analyzeDrawing = async () => {
       }
     }
 
-    // Manufacturer quotes: footer on every page (skips the cover page)
-    if (isMfrQuote) {
+    // Clean layout: footer on every page (skips the cover page)
+    if (isCleanQuote) {
       const pageCount = doc.getNumberOfPages()
       const firstPage = p?.show_cover_page ? 2 : 1
       const contact = proposal?.rep_email ? ` Questions? Contact ${proposal.rep_email}.` : ''
