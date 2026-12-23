@@ -3921,6 +3921,9 @@ const analyzeDrawing = async () => {
     const MFR_STRONG_TXT = freshColorHeaders ? (brandIsLight ? [30, 30, 30] : [255, 255, 255]) : [60, 60, 60]
     const MFR_GREY = freshColorHeaders ? primaryRgb.map(v => Math.round(255 - (255 - v) * 0.12)) : [236, 236, 236]
     const MFR_TITLE = freshColorHeaders && !brandIsLight ? primaryRgb : [30, 30, 30]
+    // Headings and rules below the header: black / light grey in Clean, brand color in Classic
+    const HEAD_RGB = isCleanQuote ? [20, 20, 20] : primaryRgb
+    const RULE_RGB = isCleanQuote ? [210, 210, 210] : primaryRgb
     const hdrFill = isCleanQuote ? MFR_STRONG : freshColorHeaders ? primaryRgb : [225, 225, 225]
     const hdrText = isCleanQuote ? MFR_STRONG_TXT : freshColorHeaders ? [255, 255, 255] : [30, 30, 30]
 
@@ -4238,7 +4241,8 @@ const analyzeDrawing = async () => {
 
     const renderTextSection = (title, text) => {
       if (yPos + 24 > pageHeight - textMargin) { doc.addPage(); yPos = 20 }
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold')
+      doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text(title, 14, yPos)
       yPos += 8
       doc.setTextColor(60, 60, 60)
@@ -4263,7 +4267,7 @@ const analyzeDrawing = async () => {
       // Start pricing on a new page if we're past the halfway point — avoids orphaned headings
       if (yPos > pageHeight * 0.55) { doc.addPage(); yPos = 20 }
       if (!isCleanQuote) {
-        doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+        doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
         doc.text('Materials & Pricing', 14, yPos)
         yPos += 6
       }
@@ -4456,7 +4460,7 @@ const analyzeDrawing = async () => {
           }
         }
         if (!isLumpSum) {
-          doc.setFontSize(9); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+          doc.setFontSize(9); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
           doc.text(`${section.name || 'Section'} Total: $${secTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
           yPos += 8
         }
@@ -4467,9 +4471,9 @@ const analyzeDrawing = async () => {
         const unsectioned = lineItems.filter(l => !l.section_id)
         if (unsectioned.length > 0) {
           if (yPos + 40 > pageHeight - 20) { doc.addPage(); yPos = 20 }
-          doc.setFontSize(10); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+          doc.setFontSize(10); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
           doc.text('General', 14, yPos + 4)
-          doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+          doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
           doc.line(14, yPos + 6, pageWidth - 14, yPos + 6)
           yPos += 8
           const unsecTotal = unsectioned.reduce((s, i) => s + (i.customer_price_total || 0), 0)
@@ -4488,7 +4492,7 @@ const analyzeDrawing = async () => {
             // Location header — large text, no background fill
             const locAddrParts = [loc.address, loc.city, loc.state].filter(Boolean)
             if (yPos + 50 > pageHeight - 20) { doc.addPage(); yPos = 20 }
-            doc.setFontSize(14); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+            doc.setFontSize(14); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
             doc.text(loc.name || 'Unnamed Location', 14, yPos + 6)
             yPos += 9
             if (locAddrParts.length > 0) {
@@ -4496,14 +4500,14 @@ const analyzeDrawing = async () => {
               doc.text(locAddrParts.join(', '), 14, yPos)
               yPos += 6
             }
-            doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+            doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
             doc.line(14, yPos, pageWidth - 14, yPos)
             yPos += 5
             for (const section of locSections) renderPdfSection(section)
             if (!isLumpSum) {
-              doc.setFontSize(10); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+              doc.setFontSize(10); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
               doc.text(`${loc.name || 'Location'} Total: $${locTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
-              doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+              doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
               doc.line(pageWidth - 80, yPos + 2, pageWidth - 14, yPos + 2)
               yPos += 10
             }
@@ -4524,7 +4528,7 @@ const analyzeDrawing = async () => {
     if (p?.lump_sum_labor && proposalLaborTotal > 0 && pdfLaborItems.some(l => l.role)) {
       const generalLaborHours = pdfLaborItems.filter(l => l.role).reduce((s, l) => s + (parseFloat(l.quantity) || 0), 0)
       const tableEnd = sections.length > 0 ? yPos + 6 : (doc.lastAutoTable ? doc.lastAutoTable.finalY + 12 : yPos + 12)
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Labor', 14, tableEnd)
       autoTable(doc, {
         startY: tableEnd + 6,
@@ -4539,7 +4543,7 @@ const analyzeDrawing = async () => {
       yPos = doc.lastAutoTable.finalY + 8
     } else if (pdfLaborItems.length > 0 && pdfLaborItems.some(l => l.role)) {
       const tableEnd = sections.length > 0 ? yPos + 6 : (doc.lastAutoTable ? doc.lastAutoTable.finalY + 12 : yPos + 12)
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Labor', 14, tableEnd)
       const namedLaborItems = pdfLaborItems.filter(l => l.role)
       const namedLaborTotal = namedLaborItems.reduce((sum, l) => sum + (parseFloat(l.customer_price) || 0), 0)
@@ -4610,9 +4614,9 @@ const analyzeDrawing = async () => {
         doc.text('Total', summaryX, yPos + 3)
         doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - 16, yPos + 3, { align: 'right' })
       } else {
-      doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
       doc.line(summaryX, yPos - 2, pageWidth - 14, yPos - 2)
-      doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Grand Total:', summaryX, yPos + 4)
       doc.setTextColor(200, 98, 42)
       doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos + 4, { align: 'right' })
@@ -4620,7 +4624,7 @@ const analyzeDrawing = async () => {
     }
 
     const renderSignatureBlock = (doc, startY) => {
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Accepted and Agreed', 14, startY)
       doc.setFontSize(10); doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
       const s1 = startY + 18
@@ -4644,7 +4648,7 @@ const analyzeDrawing = async () => {
 
     const renderTextBlock = (title, text, startY) => {
       let ty = startY
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text(title, 14, ty); ty += 12
       doc.setTextColor(60, 60, 60)
       ty = renderHtmlToPdf(doc, text, { x: 14, startY: ty, maxWidth: pageWidth - 28, fontSize: pdfTcFontSize, lineH: pdfLineH, pageH: pageHeight, font: pdfFont })
@@ -4666,9 +4670,9 @@ const analyzeDrawing = async () => {
 
     for (const slaC of slaContracts) {
       doc.addPage()
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text(slaC.name || 'Service Level Agreement', 14, 20)
-      doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
       doc.line(14, 24, pageWidth - 14, 24)
       let slaY = 34
       doc.setFontSize(9); doc.setFont(pdfFont, 'bold'); doc.setTextColor(60, 60, 60)
@@ -4707,7 +4711,7 @@ const analyzeDrawing = async () => {
         doc.text(bodyLines, 14, slaY)
         slaY += bodyLines.length * 4.5 + 10
       } else { slaY += 10 }
-      doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Service Agreement Acceptance', 14, slaY)
       doc.setFontSize(9); doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
       const ss1 = slaY + 14
@@ -4718,9 +4722,9 @@ const analyzeDrawing = async () => {
 
     for (const monC of monitoringContracts) {
       doc.addPage()
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text(monC.name || 'Monitoring Contract', 14, 20)
-      doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
       doc.line(14, 24, pageWidth - 14, 24)
       let monY = 34
       doc.setFontSize(9); doc.setFont(pdfFont, 'bold'); doc.setTextColor(60, 60, 60)
@@ -4752,7 +4756,7 @@ const analyzeDrawing = async () => {
         doc.text(monBodyLines, 14, monY)
         monY += monBodyLines.length * 4.5 + 10
       } else { monY += 10 }
-      doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(11); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Monitoring Contract Acceptance', 14, monY)
       doc.setFontSize(9); doc.setFont(pdfFont, 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
       const ms1 = monY + 14
@@ -4763,9 +4767,9 @@ const analyzeDrawing = async () => {
 
     if (photos && photos.length > 0) {
       doc.addPage()
-      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(pdfFont, 'bold'); doc.setTextColor(HEAD_RGB[0], HEAD_RGB[1], HEAD_RGB[2])
       doc.text('Site Photos', 14, 20)
-      doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setDrawColor(RULE_RGB[0], RULE_RGB[1], RULE_RGB[2])
       doc.line(14, 23, pageWidth - 14, 23)
       let photoX = 14, photoY = 30
       const photoWidth = (pageWidth - 42) / 2
