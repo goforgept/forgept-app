@@ -62,6 +62,42 @@ async function withSpecSheets(orgId: string, items: any[]) {
   return items.map(i => ({ ...i, spec_sheet_url: map.get(String(i.part_number_sku ?? '').trim().toLowerCase()) || null }))
 }
 
+// Clean quote layout on the signed copy: full product descriptions from the org's catalog by part number.
+// Same tables as withSpecSheets; a missing column or any error → items unchanged.
+async function withDescriptions(orgId: string, items: any[]) {
+  const parts = [...new Set(items.map(i => String(i.part_number_sku ?? '').trim()).filter(Boolean))]
+  if (!orgId || !parts.length) return items
+  const map = new Map<string, string>()
+  for (const table of ['product_library', 'products']) {
+    try {
+      for (let i = 0; i < parts.length; i += 150) {
+        const { data, error } = await db.from(table).select('part_number, description, active')
+          .eq('org_id', orgId).not('description', 'is', null).in('part_number', parts.slice(i, i + 150))
+        if (error) break
+        for (const r of [...(data || [])].sort((a: any, b: any) => Number(a.active !== false) - Number(b.active !== false))) {
+          const d = typeof r.description === 'string' ? r.description.trim() : ''
+          if (d) map.set(String(r.part_number).trim().toLowerCase(), d.slice(0, 4000))
+        }
+      }
+    } catch { /* skip this table */ }
+  }
+  return items.map(i => ({ ...i, description: map.get(String(i.part_number_sku ?? '').trim().toLowerCase()) || null }))
+}
+
+// The org's logo as a short-lived link the signer's browser can load into the PDF. logo_url is either a
+// full URL or a path in the assets bucket (read from the org's own profile, never from the request).
+async function logoLink(raw: unknown): Promise<string | null> {
+  if (typeof raw !== 'string' || !raw.trim()) return null
+  const v = raw.trim()
+  if (/^https?:\/\//i.test(v)) return v
+  if (v.includes('..') || v.startsWith('/')) return null
+  try {
+    const aws = new AwsClient({ accessKeyId: Deno.env.get('R2_ACCESS_KEY_ID')!, secretAccessKey: Deno.env.get('R2_SECRET_ACCESS_KEY')!, service: 's3', region: 'auto' })
+    const signed = await aws.sign(new Request(`https://${Deno.env.get('R2_ACCOUNT_ID')}.r2.cloudflarestorage.com/forgept-assets/${v}`), { aws: { signQuery: true, expiresIn: 3600 } } as any)
+    return signed.url
+  } catch { return null }
+}
+
 async function signLoad(token: string) {
   const proposal = await signProposal(token)
   if (!proposal) return json({ error: 'This signing link is invalid or has expired.' }, 404)
@@ -74,7 +110,17 @@ async function signLoad(token: string) {
     // Manufacturer partner quotes: the tier and registered deal shown on the quote (absent until the tiers SQL has run)
     db.from('proposals').select('deal_reg_number, deal_reg_points, pricing_tiers(name)').eq('id', proposal.id).maybeSingle(),
   ])
-  const lineItems = await withSpecSheets(proposal.org_id, items.data || [])
+  // Quote Layout (Settings → Proposals) and the fields the Clean layout prints. Separate, tolerant queries:
+  // if any column is missing the signed copy falls back to the classic layout instead of breaking the page.
+  const [layout, quoteInfo, address] = await Promise.all([
+    db.from('organizations').select('pdf_header_style, pdf_color_headers, doc_font').eq('id', proposal.org_id).maybeSingle(),
+    db.from('proposals').select('quote_number, contract_number, quote_expires_at, rep_name, rep_title, rep_email, rep_phone').eq('id', proposal.id).maybeSingle(),
+    db.from('profiles').select('bill_to_address, bill_to_city, bill_to_state, bill_to_zip, license_number').eq('org_id', proposal.org_id).limit(1).maybeSingle(),
+  ])
+  const clean = !layout.error && layout.data?.pdf_header_style === 'clean'
+  let lineItems = await withSpecSheets(proposal.org_id, items.data || [])
+  if (clean) lineItems = await withDescriptions(proposal.org_id, lineItems)
+  const logo = await logoLink(orgProf.data?.logo_url)
   const t = tier.error ? null : tier.data
   const partnerPricing = t?.pricing_tiers?.name
     ? { tier_name: t.pricing_tiers.name, deal_reg_number: t.deal_reg_number || null, deal_reg_points: t.deal_reg_points || null }
@@ -85,7 +131,11 @@ async function signLoad(token: string) {
     items: lineItems,
     sections: sections.data || [],
     locations: locations.data || [],
-    orgProfile: { ...(orgProf.data || {}), warranty_templates: org.data?.warranty_templates || [] },
+    orgProfile: {
+      ...(orgProf.data || {}), logo_url: logo, warranty_templates: org.data?.warranty_templates || [],
+      ...(clean ? { pdf_header_style: 'clean', pdf_color_headers: layout.data?.pdf_color_headers, doc_font: layout.data?.doc_font, ...(address.error ? {} : address.data || {}) } : {}),
+    },
+    quoteInfo: clean && !quoteInfo.error ? quoteInfo.data || null : null,
   })
 }
 

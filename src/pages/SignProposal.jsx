@@ -6,12 +6,14 @@ import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
 import { RichTextDisplay, htmlToPlain, renderHtmlToPdf } from '../components/proposal/RichTextEditor'
 import { safeSpecUrl, pdfPartCell, pdfLinkHook } from '../lib/specSheet'
+import { makeCleanTable, cleanItemCell, oneLineHead } from '../lib/pdfCleanTable'
 
 export default function SignProposal() {
   const { token } = useParams()
   const [proposal, setProposal] = useState(null)
   const [lineItems, setLineItems] = useState([])
   const [partnerPricing, setPartnerPricing] = useState(null)  // manufacturer partner quotes: { tier_name, deal_reg_number, deal_reg_points }
+  const [quoteInfo, setQuoteInfo] = useState(null)  // Clean layout only: quote #, contract #, expiry, sales rep
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [signerName, setSignerName] = useState('')
@@ -52,6 +54,7 @@ export default function SignProposal() {
 
     setLineItems(res.items || [])
     setPartnerPricing(res.partnerPricing || null)
+    setQuoteInfo(res.quoteInfo || null)
     setSections(res.sections || [])
     setProposalLocations(res.locations || [])
 
@@ -71,57 +74,21 @@ export default function SignProposal() {
     const doc = new jsPDF()
     const pageWidth = doc.internal.pageSize.getWidth()
     const primaryRgb = hexToRgb(orgProf?.primary_color || '#0F1C2E')
-
-    // Header
-    doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-    doc.rect(0, 0, pageWidth, 40, 'F')
-    if (orgProf?.logo_url) {
-      try {
-        const img = new Image(); img.crossOrigin = 'anonymous'; img.src = orgProf.logo_url
-        await new Promise(resolve => { img.onload = resolve; img.onerror = resolve })
-        const maxW = 50, maxH = 26
-        const ratio = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
-        doc.addImage(img, 'PNG', 14, 8 + (maxH - img.naturalHeight * ratio) / 2, img.naturalWidth * ratio, img.naturalHeight * ratio)
-      } catch (e) {
-        doc.setTextColor(255, 255, 255); doc.setFontSize(20); doc.setFont('helvetica', 'bold')
-        doc.text(orgProf?.company_name || 'ForgePt.', 14, 22)
-      }
-    } else {
-      doc.setTextColor(255, 255, 255); doc.setFontSize(20); doc.setFont('helvetica', 'bold')
-      doc.text(orgProf?.company_name || 'ForgePt.', 14, 22)
-    }
-    doc.setTextColor(255, 255, 255); doc.setFontSize(14); doc.setFont('helvetica', 'bold')
-    doc.text('SIGNED PROPOSAL', pageWidth - 14, 18, { align: 'right' })
-    doc.setFontSize(9); doc.setFont('helvetica', 'normal')
-    doc.text(`Signed ${new Date(timestamp).toLocaleString()}`, pageWidth - 14, 28, { align: 'right' })
-
-    // Proposal info
-    doc.setTextColor(0, 0, 0); doc.setFontSize(16); doc.setFont('helvetica', 'bold')
-    doc.text(prop.proposal_name || 'Proposal', 14, 55)
-    doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 100, 100)
-    doc.text(`Prepared for: ${prop.company || ''} — ${prop.client_name || ''}`, 14, 65)
-    doc.text(`Date: ${new Date().toLocaleDateString()}`, 14, 72)
-
-    let yPos = 85
-
-    // About Us
-    if (orgProf?.about_us) {
-      doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-      doc.text('About Us', 14, yPos); yPos += 8
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
-      const aboutLines = doc.splitTextToSize(orgProf.about_us, pageWidth - 28)
-      doc.text(aboutLines, 14, yPos); yPos += aboutLines.length * 4.5 + 10
-    }
-
-    // Scope of Work
-    if (prop.scope_of_work) {
-      doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-      doc.text('Scope of Work', 14, yPos); yPos += 8
-      doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
-      const cleanSOW = prop.scope_of_work.replace(/^\*\*Scope of Work\*\*\s*/i, '').replace(/\*\*(.*?)\*\*/g, '$1').trim()
-      const sowLines = doc.splitTextToSize(cleanSOW, pageWidth - 28)
-      doc.text(sowLines, 14, yPos); yPos += sowLines.length * 4.5 + 10
-    }
+    // Quote Layout (Settings → Proposals): 'clean' mirrors the Clean quote PDF; anything else is the classic layout
+    const isClean = orgProf?.pdf_header_style === 'clean'
+    const F = isClean && ['helvetica', 'times', 'courier'].includes(orgProf?.doc_font) ? orgProf.doc_font : 'helvetica'
+    const colorBands = orgProf?.pdf_color_headers !== false
+    const rgbLum = (c) => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+    const brandIsLight = rgbLum(primaryRgb) > 0.4
+    const STRONG = colorBands ? primaryRgb : [236, 236, 236]
+    const STRONG_TXT = colorBands ? (brandIsLight ? [30, 30, 30] : [255, 255, 255]) : [60, 60, 60]
+    const GREY = colorBands ? primaryRgb.map(v => Math.round(255 - (255 - v) * 0.12)) : [236, 236, 236]
+    const TITLE = colorBands && !brandIsLight ? primaryRgb : [30, 30, 30]
+    const HEAD = isClean ? [20, 20, 20] : primaryRgb
+    const RULE = isClean ? [210, 210, 210] : primaryRgb
+    const barFill = isClean ? STRONG : primaryRgb
+    const barText = isClean ? STRONG_TXT : [255, 255, 255]
+    const qi = quoteInfo || {}
 
     // Materials
     const mTotal = items.reduce((sum, i) => sum + (i.customer_price_total || 0), 0)
@@ -135,16 +102,152 @@ export default function SignProposal() {
     const totalShipping = signShippingFee + signSectionShipping
     const grandTotal = mTotal + allLaborTotal + taxAmt + totalShipping
 
-    if (items.length > 0) {
-      doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-      doc.text('Materials & Pricing', 14, yPos); yPos += 5
-      const isLumpSum = prop.hide_material_prices || prop.lump_sum_pricing
-      const tierPdf = !isLumpSum && partnerPricing
-      if (tierPdf) {
+    let yPos = 85
+    if (isClean) {
+      const fmtUsd = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      // Logo (or company name) top-left, company address under it
+      let leftBottom = 24, drewLogo = false
+      if (orgProf?.logo_url) {
+        try {
+          const img = new Image(); img.crossOrigin = 'anonymous'; img.src = orgProf.logo_url
+          await new Promise(resolve => { img.onload = resolve; img.onerror = resolve })
+          if (img.naturalWidth > 0) {
+            const ratio = Math.min(64 / img.naturalWidth, 24 / img.naturalHeight)
+            const lh = img.naturalHeight * ratio
+            doc.addImage(img, 'PNG', 14, 12, img.naturalWidth * ratio, lh)
+            leftBottom = 12 + lh + 2; drewLogo = true
+          }
+        } catch { /* fall back to the company name */ }
+      }
+      if (!drewLogo) { doc.setFont(F, 'bold'); doc.setFontSize(18); doc.setTextColor(30, 30, 30); doc.text(orgProf?.company_name || '', 14, 22) }
+      const addrLines = []
+      if (orgProf?.bill_to_address) addrLines.push(orgProf.bill_to_address)
+      const csz = [orgProf?.bill_to_city, orgProf?.bill_to_state, orgProf?.bill_to_zip].filter(Boolean).join(', ')
+      if (csz) addrLines.push(csz)
+      if (orgProf?.license_number) addrLines.push(`Lic #: ${orgProf.license_number}`)
+      doc.setFont(F, 'normal'); doc.setFontSize(8); doc.setTextColor(130, 130, 130)
+      addrLines.forEach((ln, i) => doc.text(ln, 14, leftBottom + 4 + i * 4))
+      const leftEnd = leftBottom + 4 + addrLines.length * 4
+      // "Quote" + number top-right, then the signed date
+      doc.setFontSize(26); doc.setTextColor(TITLE[0], TITLE[1], TITLE[2])
+      doc.text('Quote', pageWidth - 14, 22, { align: 'right' })
+      doc.setTextColor(30, 30, 30)
+      let rightY = 22
+      if (qi.quote_number) { doc.setFontSize(13); rightY += 8; doc.text(`#${qi.quote_number}`, pageWidth - 14, rightY, { align: 'right' }) }
+      doc.setFontSize(9); doc.setTextColor(100, 100, 100)
+      if (qi.contract_number) { rightY += 6; doc.text(`Contract #: ${qi.contract_number}`, pageWidth - 14, rightY, { align: 'right' }) }
+      rightY += 6
+      doc.setFont(F, 'bold'); doc.setTextColor(30, 30, 30)
+      doc.text(`Signed ${new Date(timestamp).toLocaleDateString('en-US')}`, pageWidth - 14, rightY, { align: 'right' })
+      doc.setFont(F, 'normal')
+      yPos = Math.max(leftEnd, rightY, 36) + 14
+
+      // Prepared For / Sales Rep columns + TOTAL box
+      const infoCol = (x, label, vals, width) => {
+        doc.setFont(F, 'bold'); doc.setFontSize(9); doc.setTextColor(30, 30, 30)
+        doc.text(label, x, yPos)
+        doc.setFont(F, 'normal'); doc.setTextColor(70, 70, 70)
+        let cy = yPos + 6
+        for (const v of vals.filter(Boolean)) for (const ln of doc.splitTextToSize(String(v), width)) { doc.text(ln, x, cy); cy += 4.5 }
+        return cy
+      }
+      const prepEnd = infoCol(14, 'Prepared For', [prop.company, prop.client_name, prop.client_email], 56)
+      const repEnd = qi.rep_name || qi.rep_email ? infoCol(76, 'Sales Rep', [qi.rep_name, qi.rep_title, qi.rep_email, qi.rep_phone], 52) : yPos
+      const bw = 62, bh = 30, bx = pageWidth - 14 - bw, by = yPos - 5
+      doc.setFillColor(GREY[0], GREY[1], GREY[2]); doc.rect(bx, by, bw, bh, 'F')
+      doc.setFont(F, 'bold'); doc.setFontSize(10); doc.setTextColor(30, 30, 30)
+      doc.text('TOTAL', bx + 4, by + 7)
+      doc.setFont(F, 'normal'); doc.setFontSize(18)
+      doc.text(fmtUsd(grandTotal), bx + bw - 4, by + 19, { align: 'right' })
+      if (qi.quote_expires_at) {
+        doc.setFont(F, 'bold'); doc.setFontSize(8)
+        doc.text(`Expires: ${new Date(qi.quote_expires_at + 'T00:00:00').toLocaleDateString('en-US')}`, bx + bw - 4, by + 26, { align: 'right' })
+      }
+      yPos = Math.max(prepEnd, repEnd, by + bh) + 6
+
+      // Project bar, with the partner tier (and registered deal) when one applies
+      const tierBar = !(prop.hide_material_prices || prop.lump_sum_pricing) && items.length > 0 && partnerPricing
+      doc.setFillColor(GREY[0], GREY[1], GREY[2]); doc.rect(14, yPos, pageWidth - 28, 7, 'F')
+      doc.setFont(F, 'bold'); doc.setFontSize(8); doc.setTextColor(60, 60, 60)
+      doc.text('Project', 17, yPos + 4.8)
+      if (tierBar) doc.text('Partner Pricing', pageWidth / 2 + 4, yPos + 4.8)
+      doc.setFont(F, 'normal'); doc.setFontSize(10); doc.setTextColor(30, 30, 30)
+      const projLines = doc.splitTextToSize(prop.proposal_name || 'Proposal', pageWidth / 2 - 24)
+      doc.text(projLines, 17, yPos + 13)
+      let tierLines = []
+      if (tierBar) {
         const reg = partnerPricing.deal_reg_number || partnerPricing.deal_reg_points
           ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${partnerPricing.deal_reg_points ? ` (+${partnerPricing.deal_reg_points}% off MSRP)` : ''}`
           : ''
-        doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(80, 80, 80)
+        doc.setFontSize(9)
+        tierLines = doc.splitTextToSize(`${partnerPricing.tier_name}${reg}`, pageWidth / 2 - 22)
+        doc.text(tierLines, pageWidth / 2 + 4, yPos + 13)
+      }
+      yPos += 13 + (Math.max(projLines.length, tierLines.length, 1) - 1) * 5 + 9
+    } else {
+      // Header
+      doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.rect(0, 0, pageWidth, 40, 'F')
+      if (orgProf?.logo_url) {
+        try {
+          const img = new Image(); img.crossOrigin = 'anonymous'; img.src = orgProf.logo_url
+          await new Promise(resolve => { img.onload = resolve; img.onerror = resolve })
+          const maxW = 50, maxH = 26
+          const ratio = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight)
+          doc.addImage(img, 'PNG', 14, 8 + (maxH - img.naturalHeight * ratio) / 2, img.naturalWidth * ratio, img.naturalHeight * ratio)
+        } catch (e) {
+          doc.setTextColor(255, 255, 255); doc.setFontSize(20); doc.setFont(F, 'bold')
+          doc.text(orgProf?.company_name || 'ForgePt.', 14, 22)
+        }
+      } else {
+        doc.setTextColor(255, 255, 255); doc.setFontSize(20); doc.setFont(F, 'bold')
+        doc.text(orgProf?.company_name || 'ForgePt.', 14, 22)
+      }
+      doc.setTextColor(255, 255, 255); doc.setFontSize(14); doc.setFont(F, 'bold')
+      doc.text('SIGNED PROPOSAL', pageWidth - 14, 18, { align: 'right' })
+      doc.setFontSize(9); doc.setFont(F, 'normal')
+      doc.text(`Signed ${new Date(timestamp).toLocaleString()}`, pageWidth - 14, 28, { align: 'right' })
+
+      // Proposal info
+      doc.setTextColor(0, 0, 0); doc.setFontSize(16); doc.setFont(F, 'bold')
+      doc.text(prop.proposal_name || 'Proposal', 14, 55)
+      doc.setFontSize(10); doc.setFont(F, 'normal'); doc.setTextColor(100, 100, 100)
+      doc.text(`Prepared for: ${prop.company || ''} — ${prop.client_name || ''}`, 14, 65)
+      doc.text(`Date: ${new Date().toLocaleDateString()}`, 14, 72)
+
+    }
+
+    // About Us
+    if (orgProf?.about_us) {
+      doc.setFontSize(12); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
+      doc.text('About Us', 14, yPos); yPos += 8
+      doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
+      const aboutLines = doc.splitTextToSize(orgProf.about_us, pageWidth - 28)
+      doc.text(aboutLines, 14, yPos); yPos += aboutLines.length * 4.5 + 10
+    }
+
+    // Scope of Work
+    if (prop.scope_of_work) {
+      doc.setFontSize(12); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
+      doc.text('Scope of Work', 14, yPos); yPos += 8
+      doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
+      const cleanSOW = prop.scope_of_work.replace(/^\*\*Scope of Work\*\*\s*/i, '').replace(/\*\*(.*?)\*\*/g, '$1').trim()
+      const sowLines = doc.splitTextToSize(cleanSOW, pageWidth - 28)
+      doc.text(sowLines, 14, yPos); yPos += sowLines.length * 4.5 + 10
+    }
+
+    if (items.length > 0) {
+      const isLumpSum = prop.hide_material_prices || prop.lump_sum_pricing
+      const tierPdf = !isLumpSum && partnerPricing
+      if (!isClean) {
+        doc.setFontSize(12); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
+        doc.text('Materials & Pricing', 14, yPos); yPos += 5
+      }
+      if (tierPdf && !isClean) {
+        const reg = partnerPricing.deal_reg_number || partnerPricing.deal_reg_points
+          ? ` · Registered deal${partnerPricing.deal_reg_number ? ` #${partnerPricing.deal_reg_number}` : ''}${partnerPricing.deal_reg_points ? ` (+${partnerPricing.deal_reg_points}% off MSRP)` : ''}`
+          : ''
+        doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(80, 80, 80)
         doc.text(`Partner tier: ${partnerPricing.tier_name}${reg}`, 14, yPos); yPos += 5
       }
       const money = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
@@ -156,15 +259,28 @@ export default function SignProposal() {
         ? [i.item_name, pdfPartCell(i.part_number_sku || '—', i.spec_sheet_url), i.quantity]
         : tierPdf ? [i.item_name, pdfPartCell(i.part_number_sku || '—', i.spec_sheet_url), i.quantity, i.msrp_unit ? money(i.msrp_unit) : '—', disc(i), money(i.customer_price_unit), money(i.customer_price_total)]
         : [i.item_name, pdfPartCell(i.part_number_sku || '—', i.spec_sheet_url), i.quantity, `$${(i.customer_price_unit || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`, `$${(i.customer_price_total || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]
-      const signStyles = { headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
+      const classicStyles = { headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage', didDrawCell: pdfLinkHook(doc) }
+      // Clean: Qty first, stacked Part # / item / description cell, money right-aligned
+      const money2 = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+      const cleanHead = isLumpSum ? [['Qty', 'Item']]
+        : tierPdf ? [['Qty', 'Item', 'MSRP', 'Discount', 'Dealer Price', 'Amount']]
+        : [['Qty', 'Item', 'Rate', 'Amount']]
+      const cleanRow = (i) => isLumpSum ? [i.quantity, cleanItemCell(i)]
+        : tierPdf ? [i.quantity, cleanItemCell(i), i.msrp_unit ? money2(i.msrp_unit) : '—', disc(i), money2(i.customer_price_unit), money2(i.customer_price_total)]
+        : [i.quantity, cleanItemCell(i), money2(i.customer_price_unit), money2(i.customer_price_total)]
+      const cleanTbl = isClean ? makeCleanTable(doc, { font: F, strong: STRONG, strongTxt: STRONG_TXT, grey: GREY, moneyEnd: cleanHead[0].length }) : null
+      const matHead = isClean ? oneLineHead(cleanHead) : signHead
+      const matRow = isClean ? cleanRow : signRow
+      const signStyles = isClean ? cleanTbl.styles : classicStyles
+      const drawTbl = (opts) => isClean ? cleanTbl.draw(opts) : autoTable(doc, opts)
 
       if (sectionData.length > 0) {
         const pageHeight = doc.internal.pageSize.getHeight()
         const unsectioned = items.filter(i => !i.section_id)
         if (unsectioned.length > 0) {
-          doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(100, 100, 100)
+          doc.setFontSize(9); doc.setFont(F, 'bold'); doc.setTextColor(100, 100, 100)
           doc.text('General', 14, yPos + 4); yPos += 6
-          autoTable(doc, { startY: yPos, head: signHead, body: unsectioned.map(signRow), ...signStyles, showFoot: false })
+          drawTbl({ startY: yPos, head: matHead, body: unsectioned.map(matRow), ...signStyles, showFoot: false })
           yPos = doc.lastAutoTable.finalY + 6
         }
 
@@ -176,26 +292,27 @@ export default function SignProposal() {
           const secLaborTotal = secLabor.reduce((s, l) => s + (parseFloat(l.customer_price) || 0), 0)
           const secTotal = secMatTotal + secLaborTotal
           if (yPos + 40 > pageHeight - 20) { doc.addPage(); yPos = 20 }
-          doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+          doc.setFillColor(barFill[0], barFill[1], barFill[2])
           doc.rect(14, yPos, pageWidth - 28, 8, 'F')
-          doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(255, 255, 255)
+          doc.setFontSize(9); doc.setFont(F, 'bold'); doc.setTextColor(barText[0], barText[1], barText[2])
           doc.text(section.name || 'Untitled Section', 17, yPos + 5.5)
           yPos += 10
           if (secItems.length > 0) {
-            autoTable(doc, { startY: yPos, head: signHead, body: secItems.map(signRow), ...signStyles, showFoot: false })
+            drawTbl({ startY: yPos, head: matHead, body: secItems.map(matRow), ...signStyles, showFoot: false })
             yPos = doc.lastAutoTable.finalY + 4
           }
           if (secLabor.length > 0) {
+            const laborStyles = isClean ? { theme: 'plain', headStyles: { fillColor: STRONG, textColor: STRONG_TXT, fontStyle: 'normal' }, styles: { font: F, fontSize: 9 } } : classicStyles
             const lHead = prop.hide_labor_breakdown ? [['Role', 'Qty', 'Unit']] : [['Role', 'Qty', 'Unit', 'Total Labor']]
             const lRow = (l) => prop.hide_labor_breakdown
               ? [l.role, l.quantity, l.unit || 'hr']
               : [l.role, l.quantity, l.unit || 'hr', `$${(parseFloat(l.customer_price) || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]
-            doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(100, 100, 100)
+            doc.setFontSize(8); doc.setFont(F, 'bold'); doc.setTextColor(100, 100, 100)
             doc.text('Section Labor', 14, yPos + 4); yPos += 6
-            autoTable(doc, { startY: yPos, head: lHead, body: secLabor.map(lRow), ...signStyles, showFoot: false })
+            autoTable(doc, { startY: yPos, head: lHead, body: secLabor.map(lRow), ...laborStyles, showFoot: false })
             yPos = doc.lastAutoTable.finalY + 4
           }
-          doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+          doc.setFontSize(9); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
           doc.text(`${section.name || 'Section'} Total: $${secTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
           yPos += 8
         }
@@ -209,21 +326,21 @@ export default function SignProposal() {
             const locTotal = locMat + locLab
             const locAddrParts = [loc.address, loc.city, loc.state].filter(Boolean)
             if (yPos + 50 > pageHeight - 20) { doc.addPage(); yPos = 20 }
-            doc.setFontSize(14); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+            doc.setFontSize(14); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
             doc.text(loc.name || 'Unnamed Location', 14, yPos + 6)
             yPos += 9
             if (locAddrParts.length > 0) {
-              doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(100, 100, 100)
+              doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(100, 100, 100)
               doc.text(locAddrParts.join(', '), 14, yPos)
               yPos += 6
             }
-            doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+            doc.setDrawColor(RULE[0], RULE[1], RULE[2])
             doc.line(14, yPos, pageWidth - 14, yPos)
             yPos += 5
             for (const section of locSections) renderSignSection(section)
-            doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+            doc.setFontSize(10); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
             doc.text(`${loc.name || 'Location'} Total: $${locTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, yPos, { align: 'right' })
-            doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+            doc.setDrawColor(RULE[0], RULE[1], RULE[2])
             doc.line(pageWidth - 80, yPos + 2, pageWidth - 14, yPos + 2)
             yPos += 10
           }
@@ -233,20 +350,24 @@ export default function SignProposal() {
         }
         yPos += 4
       } else {
-        autoTable(doc, { startY: yPos, head: signHead, body: items.map(signRow), foot: isLumpSum ? [['', 'Materials Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]] : [[...(tierPdf ? ['', ''] : []), '', '', '', 'Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], ...signStyles })
+        if (isClean) drawTbl({ startY: yPos, head: matHead, body: items.map(matRow), ...signStyles, showFoot: false })
+        else autoTable(doc, { startY: yPos, head: signHead, body: items.map(signRow), foot: isLumpSum ? [['', 'Materials Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]] : [[...(tierPdf ? ['', ''] : []), '', '', '', 'Total', `$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], ...signStyles })
       }
     }
 
     // Labor
     const pdfLabor = (prop.labor_items || []).filter(l => l.role)
+    const propLaborStyles = isClean
+      ? { theme: 'plain', headStyles: { fillColor: STRONG, textColor: STRONG_TXT, fontStyle: 'normal' }, footStyles: { fillColor: GREY, textColor: [30, 30, 30], fontStyle: 'bold' }, styles: { font: F, fontSize: 9 }, showFoot: 'lastPage' }
+      : { headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage' }
     if (pdfLabor.length > 0) {
       const afterY = sectionData.length > 0 ? yPos + 4 : (doc.lastAutoTable ? doc.lastAutoTable.finalY + 10 : yPos + 10)
-      doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(12); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
       doc.text('Labor', 14, afterY)
       if (prop.hide_labor_breakdown) {
-        autoTable(doc, { startY: afterY + 5, head: [['Role', 'Qty', 'Unit']], body: pdfLabor.map(l => [l.role, l.quantity, l.unit || 'hr']), foot: [['', '', `Total Labor: $${lTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage' })
+        autoTable(doc, { startY: afterY + 5, head: [['Role', 'Qty', 'Unit']], body: pdfLabor.map(l => [l.role, l.quantity, l.unit || 'hr']), foot: [['', '', `Total Labor: $${lTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], ...propLaborStyles })
       } else {
-        autoTable(doc, { startY: afterY + 5, head: [['Role', 'Qty', 'Unit', 'Total Labor']], body: pdfLabor.map(l => [l.role, l.quantity, l.unit || 'hr', `$${(parseFloat(l.customer_price) || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]), foot: [['', '', 'Total Labor', `$${lTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], headStyles: { fillColor: primaryRgb, textColor: [255, 255, 255] }, footStyles: { fillColor: primaryRgb, textColor: [255, 255, 255], fontStyle: 'bold' }, alternateRowStyles: { fillColor: [245, 245, 245] }, styles: { fontSize: 9 }, showFoot: 'lastPage' })
+        autoTable(doc, { startY: afterY + 5, head: [['Role', 'Qty', 'Unit', 'Total Labor']], body: pdfLabor.map(l => [l.role, l.quantity, l.unit || 'hr', `$${(parseFloat(l.customer_price) || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}`]), foot: [['', '', 'Total Labor', `$${lTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`]], ...propLaborStyles })
       }
     }
 
@@ -263,8 +384,8 @@ export default function SignProposal() {
     doc.setDrawColor(200, 200, 200)
     doc.line(summaryX, summaryY, pageWidth - 14, summaryY)
     summaryY += 6
-    doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
-    doc.text('Materials Total:', summaryX, summaryY)
+    doc.setFontSize(10); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
+    doc.text(isClean ? 'Subtotal:' : 'Materials Total:', summaryX, summaryY)
     doc.text(`$${mTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, summaryY, { align: 'right' })
     summaryY += 7
     if (allLaborTotal > 0) {
@@ -282,12 +403,21 @@ export default function SignProposal() {
       doc.text(`$${sl.amt.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, summaryY, { align: 'right' })
       summaryY += 7
     }
-    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+    if (isClean) {
+      doc.setFillColor(STRONG[0], STRONG[1], STRONG[2])
+      doc.rect(summaryX - 4, summaryY - 3, pageWidth - 14 - (summaryX - 4), 9, 'F')
+      const totTxt = colorBands ? STRONG_TXT : [30, 30, 30]
+      doc.setFontSize(11); doc.setFont(F, 'bold'); doc.setTextColor(totTxt[0], totTxt[1], totTxt[2])
+      doc.text('Total', summaryX, summaryY + 3)
+      doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, pageWidth - 16, summaryY + 3, { align: 'right' })
+    } else {
+    doc.setDrawColor(RULE[0], RULE[1], RULE[2])
     doc.line(summaryX, summaryY - 2, pageWidth - 14, summaryY - 2)
-    doc.setFontSize(11); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+    doc.setFontSize(11); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
     doc.text('Grand Total:', summaryX, summaryY + 4)
     doc.setTextColor(200, 98, 42)
     doc.text(`$${grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, pageWidth - 14, summaryY + 4, { align: 'right' })
+    }
     } // end grand total block
 
     // T&C and Warranty
@@ -302,10 +432,10 @@ export default function SignProposal() {
       const lineH = 4.5
       const renderSignTextBlock = (title, text, startY) => {
         let ty = startY
-        doc.setFontSize(12); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+        doc.setFontSize(12); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
         doc.text(title, 14, ty); ty += 12
         doc.setTextColor(60, 60, 60)
-        ty = renderHtmlToPdf(doc, text, { x: 14, startY: ty, maxWidth: pageWidth - 28, fontSize: 9, lineH, pageH, font: 'helvetica' })
+        ty = renderHtmlToPdf(doc, text, { x: 14, startY: ty, maxWidth: pageWidth - 28, fontSize: 9, lineH, pageH, font: F })
         return ty
       }
       let ty = 20
@@ -324,13 +454,13 @@ export default function SignProposal() {
       doc.addPage()
       if (!slaIsAccepted) {
         doc.setFillColor(185, 28, 28); doc.rect(0, 0, pageWidth, 12, 'F')
-        doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(255, 255, 255)
+        doc.setFontSize(8); doc.setFont(F, 'bold'); doc.setTextColor(255, 255, 255)
         doc.text('DECLINED BY CLIENT — This service agreement was not accepted', pageWidth / 2, 8, { align: 'center' })
       }
       const slaStartY = slaIsAccepted ? 20 : 22
-      doc.setFontSize(13); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
       doc.text(slaCon.name || 'Service Level Agreement', 14, slaStartY)
-      doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setDrawColor(RULE[0], RULE[1], RULE[2])
       doc.line(14, slaStartY + 4, pageWidth - 14, slaStartY + 4)
       let slaY = slaStartY + 14
       const slaDetails = [
@@ -344,9 +474,9 @@ export default function SignProposal() {
         slaCon.auto_renew ? ['Auto-Renew', 'Yes'] : null,
       ].filter(Boolean)
       slaDetails.forEach(([label, value]) => {
-        doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(60, 60, 60)
+        doc.setFontSize(9); doc.setFont(F, 'bold'); doc.setTextColor(60, 60, 60)
         doc.text(`${label}:`, 14, slaY)
-        doc.setFont('helvetica', 'normal'); doc.text(value, 70, slaY)
+        doc.setFont(F, 'normal'); doc.text(value, 70, slaY)
         slaY += 7
       })
       if (slaCon.body) {
@@ -363,21 +493,21 @@ export default function SignProposal() {
           .replace(/\{\{maintenanceCalls\}\}/g, `${slaCon.maintenance_calls_per_year || 0}`)
           .replace(/\{\{initialFee\}\}/g, `${slaCon.initial_fee || 0}`)
           .replace(/\{\{recurringFee\}\}/g, `${slaCon.recurring_fee || 0}`)
-        doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
+        doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
         const slaBodyLines = doc.splitTextToSize(resolvedSLABody, pageWidth - 28)
         doc.text(slaBodyLines, 14, slaY)
         slaY += slaBodyLines.length * 4.5 + 10
       } else { slaY += 10 }
       if (slaIsAccepted) {
-        doc.setFontSize(11); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+        doc.setFontSize(11); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
         doc.text('Service Agreement Acceptance', 14, slaY)
-        doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
+        doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
         const ss1 = slaY + 14
         doc.text('Client Signature:', 14, ss1); doc.line(50, ss1, 140, ss1)
         doc.text('Date:', 150, ss1); doc.line(163, ss1, pageWidth - 14, ss1)
         const ss2 = ss1 + 16; doc.text('Printed Name:', 14, ss2); doc.line(50, ss2, pageWidth - 14, ss2)
       } else {
-        doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(185, 28, 28)
+        doc.setFontSize(10); doc.setFont(F, 'bold'); doc.setTextColor(185, 28, 28)
         doc.text('Client declined this service agreement', 14, slaY)
       }
     }
@@ -390,13 +520,13 @@ export default function SignProposal() {
       doc.addPage()
       if (!monIsAccepted) {
         doc.setFillColor(185, 28, 28); doc.rect(0, 0, pageWidth, 12, 'F')
-        doc.setFontSize(8); doc.setFont('helvetica', 'bold'); doc.setTextColor(255, 255, 255)
+        doc.setFontSize(8); doc.setFont(F, 'bold'); doc.setTextColor(255, 255, 255)
         doc.text('DECLINED BY CLIENT — This monitoring contract was not accepted', pageWidth / 2, 8, { align: 'center' })
       }
       const monStartY = monIsAccepted ? 20 : 22
-      doc.setFontSize(13); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setFontSize(13); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
       doc.text(monCon.name || 'Monitoring Contract', 14, monStartY)
-      doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.setDrawColor(RULE[0], RULE[1], RULE[2])
       doc.line(14, monStartY + 4, pageWidth - 14, monStartY + 4)
       let monY = monStartY + 14
       const monDetails = [
@@ -408,9 +538,9 @@ export default function SignProposal() {
         monCon.auto_renew ? ['Auto-Renew', 'Yes'] : null,
       ].filter(Boolean)
       monDetails.forEach(([label, value]) => {
-        doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.setTextColor(60, 60, 60)
+        doc.setFontSize(9); doc.setFont(F, 'bold'); doc.setTextColor(60, 60, 60)
         doc.text(`${label}:`, 14, monY)
-        doc.setFont('helvetica', 'normal'); doc.text(String(value), 70, monY)
+        doc.setFont(F, 'normal'); doc.text(String(value), 70, monY)
         monY += 7
       })
       if (monCon.body) {
@@ -423,40 +553,42 @@ export default function SignProposal() {
           .replace(/\{\{monitoredSystems\}\}/g, monCon.monitored_systems || '')
           .replace(/\{\{billingFrequency\}\}/g, monCon.billing_frequency || 'Monthly')
           .replace(/\{\{escalationContacts\}\}/g, `${monCon.escalation_contacts || 2}`)
-        doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
+        doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
         const monBodyLines = doc.splitTextToSize(resolvedMonBody, pageWidth - 28)
         doc.text(monBodyLines, 14, monY)
         monY += monBodyLines.length * 4.5 + 10
       } else { monY += 10 }
       if (monIsAccepted) {
-        doc.setFontSize(11); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+        doc.setFontSize(11); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
         doc.text('Monitoring Contract Acceptance', 14, monY)
-        doc.setFontSize(9); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
+        doc.setFontSize(9); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60); doc.setDrawColor(180, 180, 180)
         const ms1 = monY + 14
         doc.text('Client Signature:', 14, ms1); doc.line(50, ms1, 140, ms1)
         doc.text('Date:', 150, ms1); doc.line(163, ms1, pageWidth - 14, ms1)
         const ms2 = ms1 + 16; doc.text('Printed Name:', 14, ms2); doc.line(50, ms2, pageWidth - 14, ms2)
       } else {
-        doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(185, 28, 28)
+        doc.setFontSize(10); doc.setFont(F, 'bold'); doc.setTextColor(185, 28, 28)
         doc.text('Client declined this monitoring contract', 14, monY)
       }
     }
 
     // Signature confirmation page
     doc.addPage()
-    doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-    doc.rect(0, 0, pageWidth, 8, 'F')
-    doc.setFontSize(16); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+    if (!isClean) {
+      doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.rect(0, 0, pageWidth, 8, 'F')
+    }
+    doc.setFontSize(16); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
     doc.text('Electronic Signature Confirmation', 14, 28)
-    doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
+    doc.setFontSize(10); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
     doc.text(`Proposal: ${prop.proposal_name}`, 14, 42)
     doc.text(`Client: ${prop.client_name || ''} — ${prop.company || ''}`, 14, 50)
     doc.text(`Email: ${prop.client_email || ''}`, 14, 58)
-    doc.setFontSize(10); doc.setFont('helvetica', 'bold'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+    doc.setFontSize(10); doc.setFont(F, 'bold'); doc.setTextColor(HEAD[0], HEAD[1], HEAD[2])
     doc.text('Signature Details', 14, 74)
-    doc.setDrawColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+    doc.setDrawColor(RULE[0], RULE[1], RULE[2])
     doc.line(14, 76, pageWidth - 14, 76)
-    doc.setFontSize(10); doc.setFont('helvetica', 'normal'); doc.setTextColor(60, 60, 60)
+    doc.setFontSize(10); doc.setFont(F, 'normal'); doc.setTextColor(60, 60, 60)
     doc.text(`Signed by: ${name}`, 14, 86)
     doc.text(`Date & Time: ${new Date(timestamp).toLocaleString()}`, 14, 94)
     const acceptedInitial = (prop.sla_contracts?.length > 0 ? prop.sla_contracts : (prop.sla_contract ? [prop.sla_contract] : [])).reduce((sum, c, i) => (contractAcceptance.sla ? contractAcceptance.sla[i] !== false : true) ? sum + (parseFloat(c.initial_fee) || 0) : sum, 0)
@@ -464,16 +596,30 @@ export default function SignProposal() {
     doc.text(`Proposal Total: $${totalAtSigning.toLocaleString('en-US', { minimumFractionDigits: 2 })}`, 14, 102)
     doc.setFillColor(248, 249, 250); doc.rect(14, 114, pageWidth - 28, 36, 'F')
     doc.setDrawColor(220, 220, 220); doc.rect(14, 114, pageWidth - 28, 36, 'S')
-    doc.setFontSize(22); doc.setFont('helvetica', 'italic'); doc.setTextColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+    doc.setFontSize(22); doc.setFont(F, 'italic'); doc.setTextColor(...(isClean ? TITLE : primaryRgb))
     doc.text(name, 24, 137)
-    doc.setFontSize(8); doc.setFont('helvetica', 'normal'); doc.setTextColor(150, 150, 150)
+    doc.setFontSize(8); doc.setFont(F, 'normal'); doc.setTextColor(150, 150, 150)
     doc.text(`Electronic signature recorded ${new Date(timestamp).toLocaleString()}`, 14, 158)
     doc.text('This electronic signature is legally binding and equivalent to a handwritten signature.', 14, 165)
     const ph = doc.internal.pageSize.getHeight()
-    doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
-    doc.rect(0, ph - 12, pageWidth, 12, 'F')
-    doc.setFontSize(8); doc.setTextColor(255, 255, 255); doc.setFont('helvetica', 'normal')
-    doc.text(`${orgProf?.company_name || 'ForgePt.'} · Signed Proposal · Confidential`, pageWidth / 2, ph - 4, { align: 'center' })
+    if (isClean) {
+      // Footer on every page, like the Clean quote
+      const pageCount = doc.getNumberOfPages()
+      const contact = qi.rep_email ? ` Questions? Contact ${qi.rep_email}.` : ''
+      for (let i = 1; i <= pageCount; i++) {
+        doc.setPage(i)
+        doc.setDrawColor(225, 225, 225); doc.setLineWidth(0.2); doc.line(14, ph - 13, pageWidth - 14, ph - 13)
+        doc.setFont(F, 'normal'); doc.setFontSize(7.5); doc.setTextColor(130, 130, 130)
+        doc.text(`Unless otherwise noted, all prices are in US dollars.${contact}`, 14, ph - 8, { maxWidth: pageWidth - 80 })
+        const pageLabel = `Signed copy  ·  Page ${i} of ${pageCount}`
+        doc.text(qi.quote_number ? `Quote #${qi.quote_number}  ·  ${pageLabel}` : pageLabel, pageWidth - 14, ph - 8, { align: 'right' })
+      }
+    } else {
+      doc.setFillColor(primaryRgb[0], primaryRgb[1], primaryRgb[2])
+      doc.rect(0, ph - 12, pageWidth, 12, 'F')
+      doc.setFontSize(8); doc.setTextColor(255, 255, 255); doc.setFont(F, 'normal')
+      doc.text(`${orgProf?.company_name || 'ForgePt.'} · Signed Proposal · Confidential`, pageWidth / 2, ph - 4, { align: 'center' })
+    }
 
     return doc
   }
