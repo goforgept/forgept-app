@@ -4322,8 +4322,8 @@ const analyzeDrawing = async () => {
         : tierPdf
           ? [['Qty', 'Item', 'MSRP', 'Discount', 'Dealer Price', 'Amount', ...complianceCols]]
         : showMsrpCol
-          ? [['Qty', 'Item', 'MSRP', 'Rate', 'Amount', ...complianceCols]]
-          : [['Qty', 'Item', 'Rate', 'Amount', ...complianceCols]]
+          ? [['Qty', 'Item', 'MSRP', 'Unit Price', 'Amount', ...complianceCols]]
+          : [['Qty', 'Item', 'Unit Price', 'Amount', ...complianceCols]]
       const mfrRow = (item) => isLumpSum
         ? [item.quantity, mfrItemCell(item), ...complianceRow(item)]
         : tierPdf

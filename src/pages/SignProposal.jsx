@@ -264,7 +264,7 @@ export default function SignProposal() {
       const money2 = (v) => `$${(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
       const cleanHead = isLumpSum ? [['Qty', 'Item']]
         : tierPdf ? [['Qty', 'Item', 'MSRP', 'Discount', 'Dealer Price', 'Amount']]
-        : [['Qty', 'Item', 'Rate', 'Amount']]
+        : [['Qty', 'Item', 'Unit Price', 'Amount']]
       const cleanRow = (i) => isLumpSum ? [i.quantity, cleanItemCell(i)]
         : tierPdf ? [i.quantity, cleanItemCell(i), i.msrp_unit ? money2(i.msrp_unit) : '—', disc(i), money2(i.customer_price_unit), money2(i.customer_price_total)]
         : [i.quantity, cleanItemCell(i), money2(i.customer_price_unit), money2(i.customer_price_total)]

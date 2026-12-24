@@ -104,7 +104,7 @@ Deno.serve(async (req) => {
       updateData.zoho_webhook_token = webhookToken
       const supabaseUrl = Deno.env.get('SUPABASE_URL')!
       const webhookUrl = `${supabaseUrl}/functions/v1/zoho-webhook?org_id=${org_id}&token=${webhookToken}`
-      const expiry = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().replace('T', 'T').split('.')[0] + '+00:00'
+      const expiry = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('.')[0] + '+00:00'
       try {
         await fetch(`${apiBase}/crm/v2/actions/watch`, {
           method: 'POST',
