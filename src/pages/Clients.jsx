@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import PhoneFields from '../components/contacts/PhoneFields'
+import { cleanExtraPhones, cleanPhoneLabel } from '../lib/phones'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import Sidebar from '../components/Sidebar'
@@ -52,7 +54,7 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
   const [panel, setPanel] = useState(null) // null | { clientId, company }
-  const [contactForm, setContactForm] = useState({ full_name: '', title: '', email: '', phone: '', notes: '', location_id: null, is_primary: false })
+  const [contactForm, setContactForm] = useState({ full_name: '', title: '', email: '', phone: '', phone_label: '', extra_phones: [], notes: '', location_id: null, is_primary: false })
   const [panelLocations, setPanelLocations] = useState([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
@@ -170,6 +172,8 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
     const { data: profile } = await supabase.from('profiles').select('org_id').eq('id', user.id).single()
     const { data: newContact, error } = await supabase.from('client_contacts').insert({
       ...contactForm,
+      phone_label: cleanPhoneLabel(contactForm.phone_label),
+      extra_phones: cleanExtraPhones(contactForm.extra_phones),
       linkedin_url: li.url,
       client_id: panel.clientId,
       org_id: profile.org_id,
@@ -180,7 +184,7 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
     if (error) { setError(error.message); setSaving(false); return }
     if (newContact?.id && pendingContactTags.length) await applyTags('contact', newContact.id, pendingContactTags, profile.org_id)
     setPendingContactTags([])
-    setContactForm({ full_name: '', title: '', email: '', phone: '' })
+    setContactForm({ full_name: '', title: '', email: '', phone: '', phone_label: '', extra_phones: [], notes: '', location_id: null, is_primary: false })
     setPanel(null)
     setSaving(false)
   }
@@ -457,7 +461,7 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
                           onClick={async e => {
                             e.stopPropagation()
                             setPanel({ clientId: navigateTo, company })
-                            setContactForm({ full_name: '', title: '', email: '', phone: '', notes: '', location_id: null, is_primary: false }); setPendingContactTags([])
+                            setContactForm({ full_name: '', title: '', email: '', phone: '', phone_label: '', extra_phones: [], notes: '', location_id: null, is_primary: false }); setPendingContactTags([])
                             setError(null)
                             const { data: locs } = await supabase.from('client_locations').select('id, site_name').eq('client_id', navigateTo)
                             setPanelLocations(locs || [])
@@ -770,13 +774,7 @@ export default function Clients({ isAdmin, featureProposals = true, featureCRM =
                 />
               </div>
 
-              <div>
-                <label className="text-fp-muted text-xs mb-1 block">Phone</label>
-                <input type="text" value={contactForm.phone}
-                  onChange={e => setContactForm(p => ({ ...p, phone: e.target.value }))}
-                  className="w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
-                />
-              </div>
+              <PhoneFields form={contactForm} setForm={setContactForm} />
 
               <div>
                 <label className="text-fp-muted text-xs mb-1 block">Tags</label>

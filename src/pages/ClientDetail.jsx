@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
+import PhoneFields from '../components/contacts/PhoneFields'
+import { cleanExtraPhones, cleanPhoneLabel } from '../lib/phones'
 import { createPortal } from 'react-dom'
 import { useParams, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
@@ -33,13 +35,6 @@ const emptyContact = {
   full_name: '', title: '', email: '', phone: '', phone_label: '', extra_phones: [], linkedin_url: '', is_primary: false, notes: '', location_id: null
 }
 
-const PHONE_LABELS = ['Mobile', 'Office', 'Home', 'Fax', 'Other']
-const TEL_OK = /^[0-9+\-().#, ]{7,20}$/
-// Extra numbers saved on client_contacts.extra_phones as [{ label, number }]; blanks dropped, max 10.
-const cleanExtraPhones = (list) => (Array.isArray(list) ? list : [])
-  .map(p => ({ label: PHONE_LABELS.includes(p?.label) ? p.label : 'Other', number: String(p?.number || '').trim().slice(0, 40) }))
-  .filter(p => p.number)
-  .slice(0, 10)
 
 export default function ClientDetail({ isAdmin, featureProposals = true, featureCRM = false, featureAiEmail = false }) {
   const { id } = useParams()
@@ -373,7 +368,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
       title: contact.title || '',
       email: contact.email || '',
       phone: contact.phone || '',
-      phone_label: PHONE_LABELS.includes(contact.phone_label) ? contact.phone_label : '',
+      phone_label: cleanPhoneLabel(contact.phone_label) || '',
       extra_phones: cleanExtraPhones(contact.extra_phones),
       linkedin_url: contact.linkedin_url || '',
       is_primary: contact.is_primary || false,
@@ -389,7 +384,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
     const li = normalizeLinkedIn(panelForm.linkedin_url)
     if (li.error) { setLinkedinError(li.error); return }
     setLinkedinError(null)
-    const row = { ...panelForm, linkedin_url: li.url, extra_phones: cleanExtraPhones(panelForm.extra_phones), phone_label: PHONE_LABELS.includes(panelForm.phone_label) ? panelForm.phone_label : null }
+    const row = { ...panelForm, linkedin_url: li.url, extra_phones: cleanExtraPhones(panelForm.extra_phones), phone_label: cleanPhoneLabel(panelForm.phone_label) }
     setSavingContact(true)
     const isNew = contactPanel === 'new'
     let savedContactId = isNew ? null : contactPanel.id
@@ -741,8 +736,6 @@ const deleteMeeting = async (meetingId) => {
   const avgDeal = proposals.length > 0 ? proposals.reduce((sum, p) => sum + pval(p), 0) / proposals.length : 0
   const fmt = (num) => num?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '0.00'
   const fullAddress = [client?.address, client?.city, client?.state, client?.zip].filter(Boolean).join(', ')
-  const phoneTypeClass = "w-24 shrink-0 bg-fp-inset text-fp-text border border-fp-border rounded-lg px-2 py-2 text-sm focus:outline-none focus:border-fp-brand"
-  const phoneNumClass = "flex-1 min-w-0 bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
   const inputClass = "w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
 
   if (loading) return <div className="min-h-screen bg-fp-inset flex items-center justify-center"><p className="text-fp-text">Loading...</p></div>
@@ -1585,50 +1578,7 @@ const deleteMeeting = async (meetingId) => {
                     className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">Send email →</a>
                 )}
               </div>
-              <div>
-                <label className="text-fp-muted text-xs mb-1 block">Phone</label>
-                <div className="flex gap-2">
-                  <select value={panelForm.phone_label || ''} aria-label="Main number type"
-                    onChange={e => setPanelForm(p => ({ ...p, phone_label: e.target.value }))}
-                    className={phoneTypeClass}>
-                    <option value="">Type</option>
-                    {PHONE_LABELS.map(l => <option key={l} value={l}>{l}</option>)}
-                  </select>
-                  <input type="text" value={panelForm.phone}
-                    onChange={e => setPanelForm(p => ({ ...p, phone: e.target.value }))}
-                    placeholder="(615) 555-0100" className={phoneNumClass} />
-                  <span className="w-8 shrink-0" aria-hidden="true" />
-                </div>
-                {panelForm.phone && contactPanel !== 'new' && /^[0-9+\-().#, ]{7,20}$/.test(panelForm.phone) && (
-                  <a href={`tel:${panelForm.phone}`}
-                    className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">{panelForm.phone_label ? `Call ${panelForm.phone_label.toLowerCase()} →` : 'Call →'}</a>
-                )}
-                {(panelForm.extra_phones || []).map((ph, i) => (
-                  <div key={i} className="mt-2">
-                    <div className="flex gap-2">
-                      <select value={ph.label} aria-label="Number type"
-                        onChange={e => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.map((x, j) => j === i ? { ...x, label: e.target.value } : x) }))}
-                        className={phoneTypeClass}>
-                        {PHONE_LABELS.map(l => <option key={l} value={l}>{l}</option>)}
-                      </select>
-                      <input type="text" value={ph.number} placeholder="(615) 555-0100" aria-label={`${ph.label} number`}
-                        onChange={e => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.map((x, j) => j === i ? { ...x, number: e.target.value } : x) }))}
-                        className={phoneNumClass} />
-                      <button type="button" title="Remove number"
-                        onClick={() => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.filter((_, j) => j !== i) }))}
-                        className="w-8 shrink-0 text-fp-muted hover:text-red-400 text-lg leading-none">×</button>
-                    </div>
-                    {ph.number && contactPanel !== 'new' && TEL_OK.test(ph.number.trim()) && (
-                      <a href={`tel:${ph.number.trim()}`} className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">Call {ph.label.toLowerCase()} →</a>
-                    )}
-                  </div>
-                ))}
-                {(panelForm.extra_phones || []).length < 10 && (
-                  <button type="button"
-                    onClick={() => setPanelForm(p => ({ ...p, extra_phones: [...(p.extra_phones || []), { label: 'Mobile', number: '' }] }))}
-                    className="text-[#C8622A] text-xs mt-2 hover:underline">+ Add another number</button>
-                )}
-              </div>
+              <PhoneFields form={panelForm} setForm={setPanelForm} showCall={contactPanel !== 'new'} />
               <div>
                 <label className="text-fp-muted text-xs mb-1 block">LinkedIn</label>
                 <input type="url" value={panelForm.linkedin_url || ''}
