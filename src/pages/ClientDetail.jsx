@@ -30,7 +30,7 @@ const emptyLocation = {
 }
 
 const emptyContact = {
-  full_name: '', title: '', email: '', phone: '', extra_phones: [], linkedin_url: '', is_primary: false, notes: '', location_id: null
+  full_name: '', title: '', email: '', phone: '', phone_label: '', extra_phones: [], linkedin_url: '', is_primary: false, notes: '', location_id: null
 }
 
 const PHONE_LABELS = ['Mobile', 'Office', 'Home', 'Fax', 'Other']
@@ -373,6 +373,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
       title: contact.title || '',
       email: contact.email || '',
       phone: contact.phone || '',
+      phone_label: PHONE_LABELS.includes(contact.phone_label) ? contact.phone_label : '',
       extra_phones: cleanExtraPhones(contact.extra_phones),
       linkedin_url: contact.linkedin_url || '',
       is_primary: contact.is_primary || false,
@@ -388,7 +389,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
     const li = normalizeLinkedIn(panelForm.linkedin_url)
     if (li.error) { setLinkedinError(li.error); return }
     setLinkedinError(null)
-    const row = { ...panelForm, linkedin_url: li.url, extra_phones: cleanExtraPhones(panelForm.extra_phones) }
+    const row = { ...panelForm, linkedin_url: li.url, extra_phones: cleanExtraPhones(panelForm.extra_phones), phone_label: PHONE_LABELS.includes(panelForm.phone_label) ? panelForm.phone_label : null }
     setSavingContact(true)
     const isNew = contactPanel === 'new'
     let savedContactId = isNew ? null : contactPanel.id
@@ -740,6 +741,8 @@ const deleteMeeting = async (meetingId) => {
   const avgDeal = proposals.length > 0 ? proposals.reduce((sum, p) => sum + pval(p), 0) / proposals.length : 0
   const fmt = (num) => num?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '0.00'
   const fullAddress = [client?.address, client?.city, client?.state, client?.zip].filter(Boolean).join(', ')
+  const phoneTypeClass = "w-24 shrink-0 bg-fp-inset text-fp-text border border-fp-border rounded-lg px-2 py-2 text-sm focus:outline-none focus:border-fp-brand"
+  const phoneNumClass = "flex-1 min-w-0 bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
   const inputClass = "w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand"
 
   if (loading) return <div className="min-h-screen bg-fp-inset flex items-center justify-center"><p className="text-fp-text">Loading...</p></div>
@@ -1135,12 +1138,12 @@ const deleteMeeting = async (meetingId) => {
                         {/* Mobile-only email/phone */}
                         <div className="md:hidden mt-1 space-y-0.5">
                           {contact.email && <p className="text-fp-muted text-xs truncate">{contact.email}</p>}
-                          {contact.phone && <p className="text-fp-muted text-xs">{contact.phone}</p>}
+                          {contact.phone && <p className="text-fp-muted text-xs">{contact.phone_label ? `${contact.phone_label}: ` : ''}{contact.phone}</p>}
                           {cleanExtraPhones(contact.extra_phones).map((ph, i) => <p key={i} className="text-fp-muted text-xs">{ph.label}: {ph.number}</p>)}
                         </div>
                       </div>
                       <p className="hidden md:block text-fp-muted text-sm truncate">{contact.email}</p>
-                      <p className="hidden md:block text-fp-muted text-sm" title={cleanExtraPhones(contact.extra_phones).map(ph => `${ph.label}: ${ph.number}`).join('\n') || undefined}>
+                      <p className="hidden md:block text-fp-muted text-sm" title={[contact.phone && `${contact.phone_label || 'Phone'}: ${contact.phone}`, ...cleanExtraPhones(contact.extra_phones).map(ph => `${ph.label}: ${ph.number}`)].filter(Boolean).join('\n') || undefined}>
                         {contact.phone || cleanExtraPhones(contact.extra_phones)[0]?.number}
                         {cleanExtraPhones(contact.extra_phones).length > (contact.phone ? 0 : 1) && <span className="text-xs ml-1">+{cleanExtraPhones(contact.extra_phones).length - (contact.phone ? 0 : 1)}</span>}
                       </p>
@@ -1584,27 +1587,36 @@ const deleteMeeting = async (meetingId) => {
               </div>
               <div>
                 <label className="text-fp-muted text-xs mb-1 block">Phone</label>
-                <input type="text" value={panelForm.phone}
-                  onChange={e => setPanelForm(p => ({ ...p, phone: e.target.value }))}
-                  placeholder="(615) 555-0100" className={inputClass} />
+                <div className="flex gap-2">
+                  <select value={panelForm.phone_label || ''} aria-label="Main number type"
+                    onChange={e => setPanelForm(p => ({ ...p, phone_label: e.target.value }))}
+                    className={phoneTypeClass}>
+                    <option value="">Type</option>
+                    {PHONE_LABELS.map(l => <option key={l} value={l}>{l}</option>)}
+                  </select>
+                  <input type="text" value={panelForm.phone}
+                    onChange={e => setPanelForm(p => ({ ...p, phone: e.target.value }))}
+                    placeholder="(615) 555-0100" className={phoneNumClass} />
+                  <span className="w-8 shrink-0" aria-hidden="true" />
+                </div>
                 {panelForm.phone && contactPanel !== 'new' && /^[0-9+\-().#, ]{7,20}$/.test(panelForm.phone) && (
                   <a href={`tel:${panelForm.phone}`}
-                    className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">Call →</a>
+                    className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">{panelForm.phone_label ? `Call ${panelForm.phone_label.toLowerCase()} →` : 'Call →'}</a>
                 )}
                 {(panelForm.extra_phones || []).map((ph, i) => (
                   <div key={i} className="mt-2">
                     <div className="flex gap-2">
                       <select value={ph.label} aria-label="Number type"
                         onChange={e => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.map((x, j) => j === i ? { ...x, label: e.target.value } : x) }))}
-                        className={`${inputClass} w-28 shrink-0`}>
+                        className={phoneTypeClass}>
                         {PHONE_LABELS.map(l => <option key={l} value={l}>{l}</option>)}
                       </select>
                       <input type="text" value={ph.number} placeholder="(615) 555-0100" aria-label={`${ph.label} number`}
                         onChange={e => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.map((x, j) => j === i ? { ...x, number: e.target.value } : x) }))}
-                        className={inputClass} />
+                        className={phoneNumClass} />
                       <button type="button" title="Remove number"
                         onClick={() => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.filter((_, j) => j !== i) }))}
-                        className="text-fp-muted hover:text-red-400 px-2 text-lg leading-none">×</button>
+                        className="w-8 shrink-0 text-fp-muted hover:text-red-400 text-lg leading-none">×</button>
                     </div>
                     {ph.number && contactPanel !== 'new' && TEL_OK.test(ph.number.trim()) && (
                       <a href={`tel:${ph.number.trim()}`} className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">Call {ph.label.toLowerCase()} →</a>

@@ -13,7 +13,7 @@ const faqs = [
       { q: 'How do I add my company branding to proposals?', a: 'Go to Settings and upload your company logo, set your brand color, and enter your company name. These will automatically appear on all PDF proposals you generate.' },
       { q: 'How do I add team members?', a: 'Go to the Team page in the sidebar. Click Add Rep, enter their name, email, and a temporary password. They will be added to your organization and can log in immediately.' },
       { q: 'How do I add clients?', a: 'Go to the Clients page and click Add Client. Once added, you can click any client to view all their proposals and create new ones pre-filled with their details. From the client detail page you can also Archive a client (hides them from the list but keeps their history) or Delete them permanently.' },
-      { q: 'Can a contact have more than one phone number?', a: 'Yes. Open the client, click the contact, and use + Add another number under Phone. Pick a type for each (Mobile, Office, Home, Fax or Other), up to 10 numbers. The main Phone field is the number used everywhere else, like service tickets and the contact pickers.' },
+      { q: 'Can a contact have more than one phone number?', a: 'Yes. Open the client, click the contact, and use + Add another number under Phone. Pick a type for each (Mobile, Office, Home, Fax or Other), including the main number, up to 10 extra numbers. The main Phone field is the number used everywhere else, like service tickets and the contact pickers.' },
     ]
   },
   {
