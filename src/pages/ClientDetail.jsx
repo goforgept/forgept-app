@@ -30,8 +30,16 @@ const emptyLocation = {
 }
 
 const emptyContact = {
-  full_name: '', title: '', email: '', phone: '', linkedin_url: '', is_primary: false, notes: '', location_id: null
+  full_name: '', title: '', email: '', phone: '', extra_phones: [], linkedin_url: '', is_primary: false, notes: '', location_id: null
 }
+
+const PHONE_LABELS = ['Mobile', 'Office', 'Home', 'Fax', 'Other']
+const TEL_OK = /^[0-9+\-().#, ]{7,20}$/
+// Extra numbers saved on client_contacts.extra_phones as [{ label, number }]; blanks dropped, max 10.
+const cleanExtraPhones = (list) => (Array.isArray(list) ? list : [])
+  .map(p => ({ label: PHONE_LABELS.includes(p?.label) ? p.label : 'Other', number: String(p?.number || '').trim().slice(0, 40) }))
+  .filter(p => p.number)
+  .slice(0, 10)
 
 export default function ClientDetail({ isAdmin, featureProposals = true, featureCRM = false, featureAiEmail = false }) {
   const { id } = useParams()
@@ -365,6 +373,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
       title: contact.title || '',
       email: contact.email || '',
       phone: contact.phone || '',
+      extra_phones: cleanExtraPhones(contact.extra_phones),
       linkedin_url: contact.linkedin_url || '',
       is_primary: contact.is_primary || false,
       notes: contact.notes || '',
@@ -379,7 +388,7 @@ export default function ClientDetail({ isAdmin, featureProposals = true, feature
     const li = normalizeLinkedIn(panelForm.linkedin_url)
     if (li.error) { setLinkedinError(li.error); return }
     setLinkedinError(null)
-    const row = { ...panelForm, linkedin_url: li.url }
+    const row = { ...panelForm, linkedin_url: li.url, extra_phones: cleanExtraPhones(panelForm.extra_phones) }
     setSavingContact(true)
     const isNew = contactPanel === 'new'
     let savedContactId = isNew ? null : contactPanel.id
@@ -1127,10 +1136,14 @@ const deleteMeeting = async (meetingId) => {
                         <div className="md:hidden mt-1 space-y-0.5">
                           {contact.email && <p className="text-fp-muted text-xs truncate">{contact.email}</p>}
                           {contact.phone && <p className="text-fp-muted text-xs">{contact.phone}</p>}
+                          {cleanExtraPhones(contact.extra_phones).map((ph, i) => <p key={i} className="text-fp-muted text-xs">{ph.label}: {ph.number}</p>)}
                         </div>
                       </div>
                       <p className="hidden md:block text-fp-muted text-sm truncate">{contact.email}</p>
-                      <p className="hidden md:block text-fp-muted text-sm">{contact.phone}</p>
+                      <p className="hidden md:block text-fp-muted text-sm" title={cleanExtraPhones(contact.extra_phones).map(ph => `${ph.label}: ${ph.number}`).join('\n') || undefined}>
+                        {contact.phone || cleanExtraPhones(contact.extra_phones)[0]?.number}
+                        {cleanExtraPhones(contact.extra_phones).length > (contact.phone ? 0 : 1) && <span className="text-xs ml-1">+{cleanExtraPhones(contact.extra_phones).length - (contact.phone ? 0 : 1)}</span>}
+                      </p>
                       <span className="hidden md:block text-fp-muted group-hover:text-[#C8622A] transition-colors text-sm">→</span>
                     </div>
                   ))}
@@ -1577,6 +1590,31 @@ const deleteMeeting = async (meetingId) => {
                 {panelForm.phone && contactPanel !== 'new' && /^[0-9+\-().#, ]{7,20}$/.test(panelForm.phone) && (
                   <a href={`tel:${panelForm.phone}`}
                     className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">Call →</a>
+                )}
+                {(panelForm.extra_phones || []).map((ph, i) => (
+                  <div key={i} className="mt-2">
+                    <div className="flex gap-2">
+                      <select value={ph.label} aria-label="Number type"
+                        onChange={e => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.map((x, j) => j === i ? { ...x, label: e.target.value } : x) }))}
+                        className={`${inputClass} w-28 shrink-0`}>
+                        {PHONE_LABELS.map(l => <option key={l} value={l}>{l}</option>)}
+                      </select>
+                      <input type="text" value={ph.number} placeholder="(615) 555-0100" aria-label={`${ph.label} number`}
+                        onChange={e => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.map((x, j) => j === i ? { ...x, number: e.target.value } : x) }))}
+                        className={inputClass} />
+                      <button type="button" title="Remove number"
+                        onClick={() => setPanelForm(p => ({ ...p, extra_phones: p.extra_phones.filter((_, j) => j !== i) }))}
+                        className="text-fp-muted hover:text-red-400 px-2 text-lg leading-none">×</button>
+                    </div>
+                    {ph.number && contactPanel !== 'new' && TEL_OK.test(ph.number.trim()) && (
+                      <a href={`tel:${ph.number.trim()}`} className="text-[#C8622A] text-xs mt-1 inline-block hover:underline">Call {ph.label.toLowerCase()} →</a>
+                    )}
+                  </div>
+                ))}
+                {(panelForm.extra_phones || []).length < 10 && (
+                  <button type="button"
+                    onClick={() => setPanelForm(p => ({ ...p, extra_phones: [...(p.extra_phones || []), { label: 'Mobile', number: '' }] }))}
+                    className="text-[#C8622A] text-xs mt-2 hover:underline">+ Add another number</button>
                 )}
               </div>
               <div>
