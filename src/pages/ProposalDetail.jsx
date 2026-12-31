@@ -15,6 +15,7 @@ import * as XLSX from 'xlsx'
 import { Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell, WidthType, BorderStyle, ShadingType, AlignmentType } from 'docx'
 import DrawingToolSummary from '../components/drawing/DrawingToolSummary'
 import ActivityTimeline from '../components/ActivityTimeline'
+import SiteNotes from '../components/SiteNotes'
 import DeleteProposalModal from '../components/proposal/DeleteProposalModal'
 import DuplicateProposalModal from '../components/proposal/DuplicateProposalModal'
 import DealTeamModal from '../components/proposal/DealTeamModal'
@@ -5142,6 +5143,8 @@ const analyzeDrawing = async () => {
             </div>
           </>
         )}
+
+        <SiteNotes proposalId={id} />
 
         <ActivityTimeline proposalId={id} clientId={proposal?.client_id || null} orgId={proposal?.org_id} userId={profile?.id} isAdmin={isAdmin || !!profile?.org_roles?.is_admin} contacts={proposalContacts} refreshKey={activityRefreshKey} />
 

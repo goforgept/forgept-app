@@ -19,6 +19,7 @@ import PathwayPanel from '../components/designer/PathwayPanel'
 import RackBuilder from '../components/drawing/RackBuilder'
 import SLDTab from '../components/sld/SLDTab'
 import RenumberModal from '../components/designer/RenumberModal'
+import SiteNotes from '../components/SiteNotes'
 import { applyLabels } from '../lib/renumberDevices'
 
 export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
@@ -69,7 +70,7 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
     try { if (sessionStorage.getItem('designer_phone_notice') === 'hidden') return false } catch { /* storage blocked */ }
     return Math.min(window.innerWidth, window.innerHeight) < 600
   })
-  const [activeTab,       setActiveTab]       = useState('canvas') // 'canvas' | 'bom' | 'racks' | 'sld' | 'export'
+  const [activeTab,       setActiveTab]       = useState('canvas') // 'canvas' | 'bom' | 'racks' | 'sld' | 'notes' | 'export'
   const [showDrawingModal,    setShowDrawingModal]    = useState(false)
   const [drawingFile,         setDrawingFile]         = useState(null)
   const [drawingInstructions, setDrawingInstructions] = useState('')
@@ -694,6 +695,7 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
               { id: 'racks',  label: 'Rooms & Racks' },
               { id: 'sld',    label: 'Single Line' },
               { id: 'bom',    label: 'BOM & Summary' },
+              { id: 'notes',  label: 'Site Notes' },
             ].map(tab => (
               <button key={tab.id} onClick={() => setActiveTab(tab.id)}
                 className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
@@ -1185,6 +1187,17 @@ export default function Designer({ featureDrawingTool, featureDesignerOnly }) {
         {/* Single Line Diagram tab */}
         {activeTab === 'sld' && (
           <SLDTab proposalId={proposalId} orgId={orgId} />
+        )}
+
+        {/* Site Notes tab (internal) */}
+        {activeTab === 'notes' && (
+          <div className="flex-1 overflow-auto p-4">
+            <div className="max-w-3xl mx-auto">
+              {isOnline
+                ? <SiteNotes proposalId={proposalId} />
+                : <p className="text-[#8A9AB0] text-sm">Site Notes need a connection. Reconnect to view or add notes.</p>}
+            </div>
+          </div>
         )}
 
         {/* BOM & Summary tab */}
