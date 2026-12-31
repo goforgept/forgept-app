@@ -4932,6 +4932,8 @@ const analyzeDrawing = async () => {
           </div>
         )}
 
+        <SiteNotes proposalId={id} />
+
         <ScopeSection
           proposal={proposal} features={features} photos={photos}
           aiNotes={aiNotes} setAiNotes={setAiNotes}
@@ -5143,8 +5145,6 @@ const analyzeDrawing = async () => {
             </div>
           </>
         )}
-
-        <SiteNotes proposalId={id} />
 
         <ActivityTimeline proposalId={id} clientId={proposal?.client_id || null} orgId={proposal?.org_id} userId={profile?.id} isAdmin={isAdmin || !!profile?.org_roles?.is_admin} contacts={proposalContacts} refreshKey={activityRefreshKey} />
 
