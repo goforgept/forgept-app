@@ -29,6 +29,9 @@ export default function SiteNotes({ proposalId, compact = false }) {
   const [summary, setSummary] = useState(null)
   const [summarizing, setSummarizing] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [organizing, setOrganizing] = useState(false)
+  const [roughText, setRoughText] = useState(null) // the user's text before Organize, for Undo + saved as the original
+  const [openOriginal, setOpenOriginal] = useState(null)
 
   const isAdmin = profile?.role === 'admin' || profile?.org_role === 'admin' || !!profile?.org_roles?.is_admin
   const canManage = (n) => isAdmin || n.created_by === profile?.id
@@ -43,7 +46,7 @@ export default function SiteNotes({ proposalId, compact = false }) {
     setRootId(root)
     setOrgId(p.org_id)
     const { data, error: nErr } = await supabase.from('site_notes')
-      .select('id, body, source, use_in_sow, created_by, created_at, updated_at, author:profiles!site_notes_created_by_fkey(full_name)')
+      .select('id, body, source, original_transcript, use_in_sow, created_by, created_at, updated_at, author:profiles!site_notes_created_by_fkey(full_name)')
       .eq('proposal_id', root)
       .order('created_at', { ascending: false })
     if (nErr) setLoadError('Could not load notes.')
@@ -55,13 +58,14 @@ export default function SiteNotes({ proposalId, compact = false }) {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { load() }, [load])
 
-  const addNote = async (body, source = 'typed') => {
+  const addNote = async (body, source = 'typed', original = null) => {
     const text = body.trim().slice(0, MAX_BODY)
     if (!text || !rootId || !orgId || !profile?.id) return false
     setSaving(true)
     setError(null)
     const { error: insErr } = await supabase.from('site_notes').insert({
       org_id: orgId, proposal_id: rootId, created_by: profile.id, source, body: text,
+      ...(original ? { original_transcript: original.slice(0, MAX_BODY) } : {}),
     })
     setSaving(false)
     if (insErr) { setError('Could not save the note. Check your connection and try again.'); return false }
@@ -69,7 +73,31 @@ export default function SiteNotes({ proposalId, compact = false }) {
     return true
   }
 
-  const saveDraft = async () => { if (await addNote(draft)) setDraft('') }
+  const saveDraft = async () => {
+    if (await addNote(draft, 'typed', roughText && roughText !== draft.trim() ? roughText : null)) { setDraft(''); setRoughText(null) }
+  }
+
+  const aiError = async (fnErr, fallback) => {
+    try { return (await fnErr.context?.json())?.error || fallback } catch { return fallback }
+  }
+
+  const organize = async () => {
+    const text = draft.trim()
+    if (!text) return
+    setOrganizing(true)
+    setError(null)
+    try {
+      const { data, error: fnErr } = await supabase.functions.invoke('summarize-site-notes', { body: { proposalId: rootId, mode: 'organize', text } })
+      if (fnErr) setError(await aiError(fnErr, 'The AI request failed. Try again.'))
+      else if (data?.note) { setRoughText(text); setDraft(data.note) }
+      else setError(data?.error || 'The AI request failed. Try again.')
+    } catch {
+      setError('The AI request failed. Try again.')
+    }
+    setOrganizing(false)
+  }
+
+  const undoOrganize = () => { setDraft(roughText || ''); setRoughText(null) }
 
   const saveEdit = async (id) => {
     const text = editBody.trim().slice(0, MAX_BODY)
@@ -101,9 +129,7 @@ export default function SiteNotes({ proposalId, compact = false }) {
     try {
       const { data, error: fnErr } = await supabase.functions.invoke('summarize-site-notes', { body: { proposalId: rootId } })
       if (fnErr) {
-        let msg = 'The AI summary failed. Try again.'
-        try { msg = (await fnErr.context?.json())?.error || msg } catch { /* keep default */ }
-        setError(msg)
+        setError(await aiError(fnErr, 'The AI summary failed. Try again.'))
       } else if (data?.summary) {
         setSummary(data.summary)
       } else {
@@ -137,10 +163,21 @@ export default function SiteNotes({ proposalId, compact = false }) {
       </div>
       <p className="text-fp-muted text-xs mb-4">Internal only. Never shown on the quote, PDF or signing page.</p>
 
-      <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={compact ? 4 : 3} maxLength={MAX_BODY}
-        placeholder="Site conditions, client requests, access, concerns..."
+      <textarea value={draft} onChange={e => { setDraft(e.target.value); if (!e.target.value.trim()) setRoughText(null) }}
+        rows={roughText ? 8 : (compact ? 4 : 3)} maxLength={MAX_BODY}
+        placeholder={canSummarize ? 'Type your notes however they come out, then click Organize with AI to clean them up...' : 'Site conditions, client requests, access, concerns...'}
         className={`${inputClass} resize-y`} />
-      <div className="flex justify-end mt-2">
+      {roughText && <p className="text-fp-muted text-xs mt-1">Organized by AI. Check it and edit anything before adding. Your original text is kept with the note.</p>}
+      <div className="flex flex-wrap items-center justify-end gap-2 mt-2">
+        {roughText && (
+          <button type="button" onClick={undoOrganize} className="px-3 py-1.5 text-xs font-medium rounded-lg text-fp-muted hover:text-fp-text">Undo</button>
+        )}
+        {canSummarize && !roughText && (
+          <button type="button" onClick={organize} disabled={organizing || !draft.trim() || !rootId}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-fp-border text-fp-muted hover:text-fp-text hover:border-[#C8622A]/50 disabled:opacity-50 transition-colors">
+            {organizing ? 'Organizing...' : 'Organize with AI'}
+          </button>
+        )}
         <button type="button" onClick={saveDraft} disabled={saving || !draft.trim() || !rootId}
           className="px-4 py-1.5 text-sm font-semibold rounded-lg bg-[#C8622A] text-white hover:bg-[#b5571f] disabled:opacity-50 transition-colors">
           {saving ? 'Saving...' : 'Add Note'}
@@ -195,6 +232,14 @@ export default function SiteNotes({ proposalId, compact = false }) {
               </div>
             ) : (
               <p className="text-fp-text text-sm whitespace-pre-wrap break-words">{n.body}</p>
+            )}
+            {n.original_transcript && n.source === 'typed' && editingId !== n.id && (
+              <div className="mt-2">
+                <button type="button" onClick={() => setOpenOriginal(openOriginal === n.id ? null : n.id)} className="text-fp-muted hover:text-fp-text text-xs">
+                  {openOriginal === n.id ? 'Hide original' : 'Show original'}
+                </button>
+                {openOriginal === n.id && <p className="text-fp-muted text-xs whitespace-pre-wrap break-words mt-1 border-l-2 border-fp-border pl-2">{n.original_transcript}</p>}
+              </div>
             )}
             <label className={`flex items-center gap-2 mt-2 text-xs ${canManage(n) ? 'cursor-pointer text-fp-muted' : 'text-fp-muted/60'}`}>
               <input type="checkbox" checked={!!n.use_in_sow} disabled={!canManage(n)} onChange={() => toggleSow(n)} className="accent-[#C8622A]" />
