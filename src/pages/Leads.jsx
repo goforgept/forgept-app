@@ -64,14 +64,6 @@ export default function Leads(sidebarProps) {
     })
   }, [leads, view, owner, search, myId])
 
-  const counts = useMemo(() => ({
-    open: leads.filter(l => OPEN_STATUSES.includes(l.status)).length,
-    unqualified: leads.filter(l => l.status === 'unqualified').length,
-    converted: leads.filter(l => l.status === 'converted').length,
-    all: leads.length,
-    unassigned: leads.filter(l => !l.owner_id && OPEN_STATUSES.includes(l.status)).length,
-  }), [leads])
-
   const openNew = () => { setForm({ ...emptyLead, owner_id: profile?.id || null }); setError(null); setPanel('new') }
   const openLead = (l) => {
     setForm({ ...emptyLead, ...l, est_value: l.est_value ?? '', notes: l.notes || '', company: l.company || '', title: l.title || '', email: l.email || '', phone: l.phone || '', source: l.source || '' })
@@ -120,10 +112,10 @@ export default function Leads(sidebarProps) {
   }
 
   const inputClass = 'w-full bg-fp-inset text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand disabled:opacity-60'
-  const tab = (id, label, n) => (
+  const tab = (id, label) => (
     <button key={id} type="button" onClick={() => setView(id)}
       className={`px-3 py-1.5 rounded-lg text-sm transition-colors ${view === id ? 'bg-[#C8622A] text-white' : 'text-fp-muted hover:text-fp-text'}`}>
-      {label} <span className={view === id ? 'text-white/80' : 'text-fp-muted'}>{n}</span>
+      {label}
     </button>
   )
   const field = (key, label, props = {}) => (
@@ -147,22 +139,25 @@ export default function Leads(sidebarProps) {
 
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <div className="flex flex-wrap gap-1 bg-fp-card border border-fp-border rounded-xl p-1">
-          {tab('open', 'Open', counts.open)}
-          {tab('unqualified', 'Unqualified', counts.unqualified)}
-          {tab('converted', 'Converted', counts.converted)}
-          {tab('all', 'All', counts.all)}
+          {tab('open', 'Open')}
+          {tab('unqualified', 'Unqualified')}
+          {tab('converted', 'Converted')}
+          {tab('all', 'All')}
         </div>
         <select value={owner} onChange={e => setOwner(e.target.value)} aria-label="Owner"
           className="bg-fp-card text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm">
           <option value="all">Everyone</option>
           <option value="mine">My leads</option>
-          <option value="unassigned">Unassigned{counts.unassigned ? ` (${counts.unassigned} open)` : ''}</option>
+          <option value="unassigned">Unassigned</option>
           {admin && team.map(t => <option key={t.id} value={t.id}>{t.full_name || 'Unnamed'}</option>)}
         </select>
         <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, company, email..." aria-label="Search leads"
           className="flex-1 min-w-[180px] bg-fp-card text-fp-text border border-fp-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-fp-brand" />
       </div>
 
+      {!loading && !loadError && (
+        <p className="text-fp-muted text-xs mb-2">{shown.length} {shown.length === 1 ? 'lead' : 'leads'}</p>
+      )}
       <div className="bg-fp-card border border-fp-border rounded-xl overflow-x-auto">
         <table className="w-full min-w-[760px] text-sm">
           <thead>
