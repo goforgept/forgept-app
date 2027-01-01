@@ -3,13 +3,14 @@ import { useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { useProfile } from '../context/ProfileContext'
 import { usePermissions } from '../hooks/usePermissions'
+import Sidebar from '../components/Sidebar'
 import ConvertLeadModal from '../components/leads/ConvertLeadModal'
 import { LEAD_STATUSES, OPEN_STATUSES, LEAD_SOURCES, statusOf, emptyLead, isOrgAdmin, canEditLead, leadRow } from '../lib/leads'
 
 const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) } catch { return '' } }
 const fmtMoney = (v) => (v || v === 0) && Number(v) ? `$${Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 })}` : ''
 
-export default function Leads() {
+export default function Leads(sidebarProps) {
   const navigate = useNavigate()
   const { profile, features } = useProfile()
   const { can } = usePermissions()
@@ -133,7 +134,9 @@ export default function Leads() {
   )
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto">
+    <div className="flex min-h-screen bg-fp-inset">
+      <Sidebar {...sidebarProps} />
+    <div className="flex-1 min-w-0 p-4 md:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
         <div>
           <h1 className="text-fp-text text-2xl font-bold">Leads</h1>
@@ -313,6 +316,7 @@ export default function Leads() {
           onConverted={() => { setConverting(null); setPanel(null); load() }}
         />
       )}
+    </div>
     </div>
   )
 }
