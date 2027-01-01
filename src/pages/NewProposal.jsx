@@ -85,11 +85,11 @@ export default function NewProposal() {
     const clientId = params.get('clientId')
     if (clientId) {
       setSelectedClientId(clientId)
-      await prefillClient(clientId, params.get('locationId'))
+      await prefillClient(clientId, params.get('locationId'), params.get('contactId'))
     }
   }
 
-  const prefillClient = async (clientId, preselectedLocationId = null) => {
+  const prefillClient = async (clientId, preselectedLocationId = null, preselectedContactId = null) => {
     const [{ data }, { data: locs }, { data: contacts }] = await Promise.all([
       supabase.from('clients').select('*').eq('id', clientId).single(),
       supabase.from('client_locations').select('*').eq('client_id', clientId).order('site_name', { ascending: true }),
@@ -104,7 +104,7 @@ export default function NewProposal() {
         industry: data.industry || prev.industry,
       }))
       setClientContacts(contacts || [])
-      setSelectedContactId('__main__')
+      setSelectedContactId(preselectedContactId && (contacts || []).some(c => c.id === preselectedContactId) ? preselectedContactId : '__main__')
     }
     setLocations(locs || [])
     if (preselectedLocationId && locs?.some(l => l.id === preselectedLocationId)) {
@@ -251,6 +251,13 @@ export default function NewProposal() {
     }).select().single()
 
     if (error) { alert('Error creating deal: ' + error.message); setSaving(false); return }
+
+    // Started from Convert lead: link the lead to this proposal (only if it was converted to this client)
+    const leadId = new URLSearchParams(location.search).get('leadId')
+    if (leadId && clientId) {
+      await supabase.from('leads').update({ converted_proposal_id: proposal.id })
+        .eq('id', leadId).eq('converted_client_id', clientId).is('converted_proposal_id', null)
+    }
 
     // Push new deal to Zoho CRM (fire-and-forget)
     const { data: { session: sess } } = await supabase.auth.getSession()

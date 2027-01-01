@@ -9,6 +9,7 @@ import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import ProposalDetail from './pages/ProposalDetail'
 import NewProposal from './pages/NewProposal'
+import Leads from './pages/Leads'
 import AdminDashboard from './pages/AdminDashboard'
 import ManageReps from './pages/ManageReps'
 import Proposals from './pages/Proposals'
@@ -264,6 +265,7 @@ function App() {
             <Route path="/purchase-orders" element={<PermRoute area="purchaseOrders"><PurchaseOrders {...sharedProps} /></PermRoute>} />
             <Route path="/faq" element={<FAQ {...sharedProps} />} />
             <Route path="/tasks" element={<Tasks {...sharedProps} />} />
+            {features.crm && <Route path="/leads" element={<PermRoute area="clients"><Leads /></PermRoute>} />}
             <Route path="/pipeline" element={<PermRoute area="pipeline"><Pipeline {...sharedProps} /></PermRoute>} />
             <Route path="/forecast" element={<PermRoute area="pipeline"><Forecast {...sharedProps} /></PermRoute>} />
             <Route path="/sales-kpi" element={<PermRoute area="pipeline"><SalesKPI {...sharedProps} /></PermRoute>} />

@@ -47,6 +47,7 @@ const NAV_PERMISSION_MAP = {
   '/proposals':       'proposals',
   '/templates':       'proposals',
   '/clients':         'clients',
+  '/leads':           'clients',
   '/client':          'clients',
   '/tasks':           'tasks',
   '/jobs':            'jobs',
@@ -90,6 +91,7 @@ const NAV_GROUPS_ADMIN = (featureProposals, featureCRM, featurePurchaseOrders, f
         { label: 'Proposals', path: '/proposals', icon: '📋' },
         ...(orgType !== 'manufacturer' ? [{ label: 'Templates', path: '/templates', icon: '📄' }] : []),
       ] : []),
+      ...(featureCRM ? [{ label: 'Leads', path: '/leads', icon: '🧲' }] : []),
       { label: 'Clients', path: '/clients', icon: '🏢' },
       ...(featureCRM ? [{ label: 'Tasks', path: '/tasks', icon: '✅' }] : []),
     ])
@@ -232,6 +234,7 @@ const NAV_GROUPS_REP = (featureProposals, featureCRM, featureInvoices, orgType, 
       ...(featureProposals ? [
         { label: 'Proposals', path: '/proposals', icon: '📋' },
       ] : []),
+      ...(featureCRM ? [{ label: 'Leads', path: '/leads', icon: '🧲' }] : []),
       { label: 'Clients', path: '/clients', icon: '🏢' },
     ])
   },
